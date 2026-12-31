@@ -128,6 +128,14 @@ docker compose up -d db-test
 npm run test:integration
 ```
 
+화면 테스트도 같은 테스트 DB를 쓰므로 통합 테스트와 동시에 실행하지 않습니다.
+
+```shell
+cd dashboard
+npx playwright install chromium
+npm run test:e2e
+```
+
 ---
 
 ## 프로젝트 구조

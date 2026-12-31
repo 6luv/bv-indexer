@@ -1,0 +1,347 @@
+import {
+  DEMO_TOKEN,
+  demoTransfers,
+  EMPTY_WALLET,
+  LONG_SYMBOL,
+  LONG_TOKEN,
+  OTHER,
+  UINT256_MAX,
+  UNKNOWN_TOKEN,
+  WALLET,
+} from "./demo-data";
+import { COLUMNS, expect, rpc, short, test } from "./support";
+
+const UINT256_WHOLE =
+  "115,792,089,237,316,195,423,570,985,008,687,907,853,269,984,665,640,564,039,457";
+
+test("지갑을 넣으면 진행률이 보이고 완료 뒤 기록이 나온다", async ({
+  dashboard,
+  page,
+}) => {
+  // 마지막 묶음만 실패하게 해서 진행 중인 화면을 붙잡아 둔다.
+  await rpc.set({ failingBlock: 950 });
+  // 500번 블록이 3분 전이 되게 화면의 시계를 맞춘다.
+  await page.clock.setFixedTime((1_700_000_000 + 500 + 180) * 1000);
+  await dashboard.open();
+  await expect(page.getByText("BV Indexer")).toBeVisible();
+  await expect(page.getByText("최신 블록 1,000")).toBeVisible();
+
+  await dashboard.startBackfill(WALLET);
+  const job = dashboard.job("과거 수집");
+  await expect(job).toContainText(short(WALLET));
+  await expect(job).toContainText("다시 연결 중");
+  await expect(job.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    /^90(\.0+)?$/,
+  );
+
+  await rpc.set({ failingBlock: null });
+  await expect(job).toContainText("완료");
+
+  const { rows, transfers } = dashboard;
+  await expect(rows).toHaveCount(5);
+  await expect(transfers.getByRole("columnheader")).toHaveText([...COLUMNS]);
+
+  // 최신 기록이 위에 온다. 방향은 배지로 보여 주고 금액에는 부호가 없다.
+  const expected = [
+    [500, WALLET, "보냄", OTHER, "12345", short(UNKNOWN_TOKEN)],
+    [400, OTHER, "받음", WALLET, `${UINT256_WHOLE}.584007`, "DEMO"],
+    [300, WALLET, "나에게", WALLET, "3", "DEMO"],
+    [200, WALLET, "보냄", OTHER, "0.25", "DEMO"],
+    [100, OTHER, "받음", WALLET, "1.5", "DEMO"],
+  ] as const;
+  for (const [i, [block, from, way, to, amount, token]] of expected.entries()) {
+    await expect(rows.nth(i).getByRole("cell")).toHaveText([
+      /^0x[0-9a-f]{10}…$/,
+      String(block),
+      /^\d+분 전$/,
+      short(from),
+      way,
+      short(to),
+      amount,
+      token,
+    ]);
+  }
+  await expect(dashboard.cell(0, "시간")).toHaveText("3분 전");
+  // 목록은 소수 여섯째 자리까지 줄이고, 전체 금액은 title에 둔다.
+  await expect(dashboard.cell(1, "금액")).toHaveAttribute(
+    "title",
+    `${UINT256_WHOLE}.584007913129639935`,
+  );
+
+  const link = (column: (typeof COLUMNS)[number]) =>
+    dashboard.cell(0, column).getByRole("link");
+  const explorer = "https://sepolia.etherscan.io";
+  await expect(link("트랜잭션")).toHaveAttribute(
+    "href",
+    /^https:\/\/sepolia\.etherscan\.io\/tx\/0x[0-9a-f]{64}$/,
+  );
+  await expect(link("블록")).toHaveAttribute("href", `${explorer}/block/500`);
+  await expect(link("토큰")).toHaveAttribute(
+    "href",
+    `${explorer}/token/${UNKNOWN_TOKEN}`,
+  );
+});
+
+test("아주 작은 금액은 0으로 보이지 않는다", async ({ dashboard }) => {
+  await rpc.set({
+    transfers: [{ block: 100, from: OTHER, to: WALLET, value: "1" }],
+  });
+  await dashboard.open();
+  await dashboard.collect(WALLET);
+  await expect(dashboard.cell(0, "금액")).toHaveText("0.000001 미만");
+  await expect(dashboard.cell(0, "금액")).toHaveAttribute(
+    "title",
+    "0.000000000000000001",
+  );
+});
+
+test("방향과 토큰으로 걸러 본다", async ({ dashboard }) => {
+  await dashboard.open();
+  await dashboard.collect(WALLET);
+  const { rows, transfers } = dashboard;
+  await expect(rows).toHaveCount(5);
+
+  // 나에게 보낸 기록은 보냄과 받음에 모두 나온다.
+  await transfers.getByRole("radio", { name: "보냄" }).check();
+  await expect(rows).toHaveCount(3);
+  await expect(rows.filter({ hasText: "받음" })).toHaveCount(0);
+
+  await transfers.getByRole("radio", { name: "받음" }).check();
+  await expect(rows.filter({ hasText: "보냄" })).toHaveCount(0);
+  await expect(rows).toHaveCount(3);
+
+  await transfers.getByRole("radio", { name: "전체" }).check();
+  await expect(rows).toHaveCount(5);
+
+  const token = transfers.getByRole("combobox", { name: "토큰" });
+  await token.fill(UNKNOWN_TOKEN);
+  await token.press("Enter");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText(short(UNKNOWN_TOKEN));
+
+  await token.fill(DEMO_TOKEN);
+  await token.press("Enter");
+  await expect(rows).toHaveCount(4);
+
+  await token.fill("");
+  await token.press("Enter");
+  await expect(rows).toHaveCount(5);
+});
+
+test("지갑을 바꾸면 그 지갑의 기록만 보인다", async ({ dashboard }) => {
+  const transfer = { from: OTHER, to: EMPTY_WALLET, value: "7000000000000000000" };
+  await rpc.set({ transfers: [...demoTransfers, { block: 600, ...transfer }] });
+  await dashboard.open();
+  await dashboard.collect(WALLET);
+  await expect(dashboard.rows).toHaveCount(5);
+
+  await dashboard.startBackfill(EMPTY_WALLET);
+  const wallet = dashboard.transfers.getByRole("combobox", { name: "지갑" });
+  await expect(wallet.getByRole("option")).toHaveCount(2);
+
+  await wallet.selectOption(EMPTY_WALLET);
+  await expect(dashboard.rows).toHaveCount(1);
+  await expect(dashboard.cell(0, "금액")).toHaveText("7");
+
+  await wallet.selectOption(WALLET);
+  await expect(dashboard.rows).toHaveCount(5);
+});
+
+test("60개를 더 보기로 겹치지 않게 모두 본다", async ({ dashboard }) => {
+  await rpc.set({
+    transfers: Array.from({ length: 60 }, (_, i) => ({
+      // 한 블록에 세 개씩 넣어 같은 블록 안에서 페이지가 나뉘게 한다.
+      block: 100 + Math.floor(i / 3),
+      from: OTHER,
+      to: WALLET,
+      value: "1000000000000000000",
+    })),
+  });
+  await dashboard.open();
+  await dashboard.collect(WALLET);
+  await expect(dashboard.rows).toHaveCount(50);
+
+  const more = dashboard.transfers.getByRole("button", { name: "더 보기" });
+  await more.click();
+  await expect(dashboard.rows).toHaveCount(60);
+  await expect(more).toBeHidden();
+
+  const hrefs = await dashboard.rows
+    .locator('a[href*="/tx/"]')
+    .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+  expect(new Set(hrefs).size).toBe(60);
+});
+
+test("지갑이 없을 때와 기록이 없을 때 안내가 다르다", async ({
+  dashboard,
+  page,
+}) => {
+  await dashboard.open();
+  await expect(page.getByText("지갑 주소를 넣고")).toBeVisible();
+
+  await dashboard.collect(EMPTY_WALLET);
+  await expect(
+    dashboard.transfers.getByText("읽은 구간에 전송 기록이 없습니다"),
+  ).toBeVisible();
+  await expect(page.getByText("지갑 주소를 넣고")).toBeHidden();
+  await expect(dashboard.rows).toHaveCount(0);
+});
+
+test("잘못된 입력은 그 칸에 오류를 보여 준다", async ({ dashboard }) => {
+  await rpc.set({ finalizedBlock: 900 });
+  await dashboard.open();
+
+  const cases = [
+    { field: "지갑 주소", wallet: "0x1234", from: 1, to: 900 },
+    { field: "시작 블록", wallet: WALLET, from: 500, to: 400 },
+    { field: "끝 블록", wallet: WALLET, from: 1, to: 1000 },
+  ];
+  for (const { field, wallet, from, to } of cases) {
+    await dashboard.startBackfill(wallet, from, to);
+    const alert = dashboard.form.getByRole("alert");
+    await expect(alert).toHaveCount(1);
+    await expect(alert).toHaveText(/\S/);
+    const message = (await alert.innerText()).trim();
+    // 다른 설명이 함께 연결돼 있어도 된다.
+    await expect
+      .poll(() =>
+        dashboard.field(field).evaluate((input) =>
+          (input.getAttribute("aria-describedby") ?? "")
+            .split(/\s+/)
+            .map((id) => document.getElementById(id)?.textContent ?? "")
+            .join(" "),
+        ),
+      )
+      .toContain(message);
+  }
+  await expect(dashboard.job("과거 수집")).toHaveCount(0);
+
+  // 고치면 시작되고 오류가 사라진다.
+  await dashboard.startBackfill(WALLET, 1, 900);
+  await expect(dashboard.job("과거 수집")).toContainText("완료");
+  await expect(dashboard.form.getByRole("alert")).toHaveCount(0);
+});
+
+test("새 블록의 기록이 새로고침 없이 나오고 중지된다", async ({
+  dashboard,
+  page,
+}) => {
+  await dashboard.open();
+  await dashboard.form.getByRole("radio", { name: "새 블록 확인" }).check();
+  await expect(dashboard.field("시작 블록")).toBeHidden();
+  await expect(dashboard.field("끝 블록")).toBeHidden();
+
+  await dashboard.startForwardfill(WALLET);
+  const job = dashboard.job("새 블록 확인");
+  await expect(job).toContainText("실행 중");
+  await expect(job.getByRole("progressbar")).toHaveCount(0);
+  await expect(
+    dashboard.transfers.getByText("읽은 구간에 전송 기록이 없습니다"),
+  ).toBeVisible();
+
+  let loads = 0;
+  page.on("load", () => (loads += 1));
+  await rpc.set({
+    latestBlock: 1001,
+    transfers: [
+      { block: 1001, from: OTHER, to: WALLET, value: "2000000000000000000" },
+    ],
+  });
+  await expect(dashboard.rows).toHaveCount(1);
+  await expect(dashboard.cell(0, "금액")).toHaveText("2");
+  await expect(page.getByText("최신 블록 1,001")).toBeVisible();
+  expect(loads).toBe(0);
+
+  const stop = job.getByRole("button", { name: "새 블록 확인 중지" });
+  await stop.click();
+  await expect(job).toContainText("중지됨");
+  await expect(stop).toBeHidden();
+});
+
+test("RPC가 끊겨도 저장된 기록은 보이고 다시 연결된다", async ({
+  dashboard,
+  page,
+}) => {
+  await dashboard.open();
+  await dashboard.collect(WALLET);
+  await dashboard.startForwardfill(WALLET);
+  const job = dashboard.job("새 블록 확인");
+  await expect(job).toContainText("실행 중");
+  await expect(dashboard.rows).toHaveCount(5);
+  await expect(dashboard.banner).toHaveCount(0);
+
+  await rpc.stop();
+  await expect(page.getByText("연결 끊김")).toBeVisible();
+  await expect(dashboard.banner).toBeVisible();
+  await expect(job).toContainText("다시 연결 중");
+  await expect(dashboard.rows).toHaveCount(5);
+
+  // 끊긴 채로 새로 열어도 저장된 기록은 보인다.
+  await page.reload();
+  await expect(page.getByText("연결 끊김")).toBeVisible();
+  await expect(dashboard.rows).toHaveCount(5);
+
+  await rpc.set({
+    latestBlock: 1001,
+    transfers: [
+      ...demoTransfers,
+      { block: 1001, from: OTHER, to: WALLET, value: "2000000000000000000" },
+    ],
+  });
+  await rpc.start();
+  await expect(page.getByText("Sepolia 연결됨")).toBeVisible();
+  await expect(dashboard.banner).toHaveCount(0);
+  await expect(job).toContainText("실행 중");
+  await expect(dashboard.rows).toHaveCount(6);
+});
+
+test.describe("너비 375px", () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test("어떤 상태에서도 화면이 옆으로 밀리지 않는다", async ({
+    dashboard,
+    page,
+  }) => {
+    await rpc.set({
+      failingBlock: 950,
+      transfers: [
+        { block: 100, from: OTHER, to: WALLET, value: UINT256_MAX, token: LONG_TOKEN },
+        { block: 200, from: WALLET, to: OTHER, value: UINT256_MAX, token: UNKNOWN_TOKEN },
+      ],
+    });
+    await dashboard.open();
+    await expect(page.getByText("지갑 주소를 넣고")).toBeVisible();
+    await dashboard.expectNoPageScroll();
+
+    await dashboard.startBackfill("0x1234");
+    await expect(dashboard.form.getByRole("alert")).toBeVisible();
+    await dashboard.expectNoPageScroll();
+
+    const job = dashboard.job("과거 수집");
+    await dashboard.startBackfill(WALLET);
+    await expect(job).toContainText("다시 연결 중");
+    await dashboard.expectNoPageScroll();
+
+    await rpc.set({ failingBlock: null });
+    await expect(job).toContainText("완료");
+    await expect(dashboard.rows).toHaveCount(2);
+    await expect(dashboard.rows.nth(1)).toContainText(LONG_SYMBOL);
+    await dashboard.expectNoPageScroll();
+
+    await rpc.stop();
+    await expect(dashboard.banner).toBeVisible();
+    await dashboard.expectNoPageScroll();
+    await rpc.start();
+    await expect(dashboard.banner).toHaveCount(0);
+
+    await dashboard.startBackfill(EMPTY_WALLET);
+    const wallet = dashboard.transfers.getByRole("combobox", { name: "지갑" });
+    await expect(wallet.getByRole("option")).toHaveCount(2);
+    await wallet.selectOption(EMPTY_WALLET);
+    await expect(
+      dashboard.transfers.getByText("읽은 구간에 전송 기록이 없습니다"),
+    ).toBeVisible();
+    await dashboard.expectNoPageScroll();
+  });
+});
