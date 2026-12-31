@@ -1,44 +1,35 @@
-import { CheckpointService } from "@/checkpoint/application/checkpoint.service";
-import { CheckpointType } from "@/shared/types/checkpoint-type.enum";
 import { Injectable } from "@nestjs/common";
-import { BackfillValidator } from "../domain/service/backfill-validator.domain.service";
-import { BlockBatchProcessor } from "./block-batch-processor.service";
+import { findMissingRanges } from "../domain/model/block-range";
+import { SyncJob } from "../domain/model/sync-job";
+import { IndexedBlockRepository } from "../domain/repository/indexed-block.repository";
 import { BackfillDomainService } from "../domain/service/backfill.domain.service";
+import { BlockBatchProcessor } from "./block-batch-processor.service";
 
 @Injectable()
 export class RunBackfillService {
-  private readonly backfillValidator = new BackfillValidator();
   private readonly backfillDomainService = new BackfillDomainService();
 
   constructor(
-    private readonly checkpointService: CheckpointService,
+    private readonly indexedBlockRepository: IndexedBlockRepository,
     private readonly blockBatchProcessor: BlockBatchProcessor,
   ) {}
 
-  // 시작 블록부터 종료 블록까지 과거 데이터 백필
-  async runBackfill(
-    startBlock: bigint,
-    endBlock: bigint,
-    batchSize: number,
-  ): Promise<void> {
-    this.backfillValidator.validate(startBlock, endBlock, batchSize);
+  // 요청한 범위에서 이 지갑이 아직 읽지 않은 구간만 읽는다.
+  async runBackfill(job: SyncJob): Promise<void> {
+    const { walletAddress, startBlock, endBlock, batchSize } = job;
 
-    const checkpoint = await this.checkpointService.getCheckpointByType(
-      CheckpointType.BACKFILL,
-    );
-    let adjustedStartBlock = startBlock;
-
-    if (checkpoint && checkpoint.getLastProcessedBlock() >= startBlock) {
-      adjustedStartBlock = checkpoint.getLastProcessedBlock() + 1n;
+    if (endBlock === null || batchSize === null) {
+      throw new Error("Backfill job requires endBlock and batchSize");
     }
 
-    if (adjustedStartBlock > endBlock) return;
-
-    const batches = this.backfillDomainService.createBatches(
-      adjustedStartBlock,
-      endBlock,
-      batchSize,
+    const missingRanges = findMissingRanges(
+      { fromBlock: startBlock, toBlock: endBlock },
+      await this.indexedBlockRepository.findRanges(walletAddress),
     );
-    await this.blockBatchProcessor.processAllBackfill(batches);
+    const batches = missingRanges.flatMap(({ fromBlock, toBlock }) =>
+      this.backfillDomainService.createBatches(fromBlock, toBlock, batchSize),
+    );
+
+    await this.blockBatchProcessor.processAll(job, batches);
   }
 }

@@ -1,5 +1,4 @@
 import { TransferEventIndexerService } from "@/transfer-indexing/application/transfer-event-indexer.service";
-import { TransferEventSaveService } from "@/transfer-indexing/application/transfer-event-save.service";
 import { Log } from "@/transfer-indexing/domain/model/log";
 import { Transaction } from "@/transfer-indexing/domain/model/transaction";
 import { TransferEvent } from "@/transfer-indexing/domain/model/transfer-event";
@@ -61,7 +60,6 @@ describe("TransferEventIndexerService", () => {
 
   let transferEventDecoder: jest.Mocked<TransferEventDecoder>;
   let transactionReader: jest.Mocked<TransactionReader>;
-  let transferEventSaveService: jest.Mocked<TransferEventSaveService>;
   let transferEventIndexerService: TransferEventIndexerService;
 
   beforeEach(() => {
@@ -74,20 +72,14 @@ describe("TransferEventIndexerService", () => {
       getTransactionsByHashes: jest.fn(),
     } as unknown as jest.Mocked<TransactionReader>;
 
-    transferEventSaveService = {
-      saveNewTransactions: jest.fn(),
-      saveNewTransferEvents: jest.fn(),
-    } as unknown as jest.Mocked<TransferEventSaveService>;
-
     transferEventIndexerService = new TransferEventIndexerService(
       transferEventDecoder,
       transactionReader,
-      transferEventSaveService,
       targetWalletAddress,
     );
   });
 
-  it("로그를 디코딩하고 targetWalletAddress와 관련된 TransferEvent만 저장 서비스에 전달해야 한다.", async () => {
+  it("로그를 디코딩하고 targetWalletAddress와 관련된 TransferEvent만 모아야 한다.", async () => {
     // Given
     const log = createLog();
     const transferEvent = createTransferEvent();
@@ -97,7 +89,7 @@ describe("TransferEventIndexerService", () => {
     transactionReader.getTransactionsByHashes.mockResolvedValue([transaction]);
 
     // When
-    const result = await transferEventIndexerService.indexFromLogs([log]);
+    const result = await transferEventIndexerService.collectFromLogs([log]);
 
     // Then
     expect(transferEventDecoder.decode).toHaveBeenCalledWith(log);
@@ -105,22 +97,13 @@ describe("TransferEventIndexerService", () => {
       txHash,
     ]);
 
-    expect(transferEventSaveService.saveNewTransactions).toHaveBeenCalledWith([
-      transaction,
-    ]);
-    expect(transferEventSaveService.saveNewTransferEvents).toHaveBeenCalledWith(
-      [transferEvent],
-    );
-
     expect(result).toEqual({
-      logCount: 1,
-      decodedTransferEventCount: 1,
-      indexedTransferEventCount: 1,
-      transactionCount: 1,
+      transactions: [transaction],
+      transferEvents: [transferEvent],
     });
   });
 
-  it("decoder가 null을 반환하면 저장할 TransferEvent가 없어야 한다.", async () => {
+  it("decoder가 null을 반환하면 모은 TransferEvent가 없어야 한다.", async () => {
     // Given
     const log = createLog();
 
@@ -128,28 +111,16 @@ describe("TransferEventIndexerService", () => {
     transactionReader.getTransactionsByHashes.mockResolvedValue([]);
 
     // When
-    const result = await transferEventIndexerService.indexFromLogs([log]);
+    const result = await transferEventIndexerService.collectFromLogs([log]);
 
     // Then
     expect(transferEventDecoder.decode).toHaveBeenCalledWith(log);
     expect(transactionReader.getTransactionsByHashes).toHaveBeenCalledWith([]);
 
-    expect(transferEventSaveService.saveNewTransactions).toHaveBeenCalledWith(
-      [],
-    );
-    expect(transferEventSaveService.saveNewTransferEvents).toHaveBeenCalledWith(
-      [],
-    );
-
-    expect(result).toEqual({
-      logCount: 1,
-      decodedTransferEventCount: 0,
-      indexedTransferEventCount: 0,
-      transactionCount: 0,
-    });
+    expect(result).toEqual({ transactions: [], transferEvents: [] });
   });
 
-  it("targetWalletAddress와 관련 없는 TransferEvent는 저장 대상에서 제외해야 한다.", async () => {
+  it("targetWalletAddress와 관련 없는 TransferEvent는 모으지 않아야 한다.", async () => {
     // Given
     const log = createLog();
     const unrelatedTransferEvent = createTransferEvent(
@@ -161,24 +132,12 @@ describe("TransferEventIndexerService", () => {
     transactionReader.getTransactionsByHashes.mockResolvedValue([]);
 
     // When
-    const result = await transferEventIndexerService.indexFromLogs([log]);
+    const result = await transferEventIndexerService.collectFromLogs([log]);
 
     // Then
     expect(transactionReader.getTransactionsByHashes).toHaveBeenCalledWith([]);
 
-    expect(transferEventSaveService.saveNewTransactions).toHaveBeenCalledWith(
-      [],
-    );
-    expect(transferEventSaveService.saveNewTransferEvents).toHaveBeenCalledWith(
-      [],
-    );
-
-    expect(result).toEqual({
-      logCount: 1,
-      decodedTransferEventCount: 1,
-      indexedTransferEventCount: 0,
-      transactionCount: 0,
-    });
+    expect(result).toEqual({ transactions: [], transferEvents: [] });
   });
 
   it("같은 transactionHash를 가진 TransferEvent가 여러 개 있어도 transaction은 한 번만 조회해야 한다.", async () => {
@@ -209,7 +168,7 @@ describe("TransferEventIndexerService", () => {
     transactionReader.getTransactionsByHashes.mockResolvedValue([transaction]);
 
     // When
-    const result = await transferEventIndexerService.indexFromLogs([
+    const result = await transferEventIndexerService.collectFromLogs([
       log1,
       log2,
     ]);
@@ -219,15 +178,9 @@ describe("TransferEventIndexerService", () => {
       txHash,
     ]);
 
-    expect(transferEventSaveService.saveNewTransferEvents).toHaveBeenCalledWith(
-      [transferEvent1, transferEvent2],
-    );
-
     expect(result).toEqual({
-      logCount: 2,
-      decodedTransferEventCount: 2,
-      indexedTransferEventCount: 2,
-      transactionCount: 1,
+      transactions: [transaction],
+      transferEvents: [transferEvent1, transferEvent2],
     });
   });
 
@@ -245,38 +198,23 @@ describe("TransferEventIndexerService", () => {
     transactionReader.getTransactionsByHashes.mockResolvedValue([transaction]);
 
     // When
-    const result = await transferEventIndexerService.indexFromLogs([log]);
+    const result = await transferEventIndexerService.collectFromLogs([log]);
 
     // Then
-    expect(result.indexedTransferEventCount).toBe(1);
-    expect(transferEventSaveService.saveNewTransferEvents).toHaveBeenCalledWith(
-      [transferEvent],
-    );
+    expect(result.transferEvents).toEqual([transferEvent]);
   });
 
-  it("로그가 비어 있으면 아무것도 디코딩하지 않고 count는 0이어야 한다.", async () => {
+  it("로그가 비어 있으면 아무것도 디코딩하지 않고 빈 결과를 돌려줘야 한다.", async () => {
     // Given
     transactionReader.getTransactionsByHashes.mockResolvedValue([]);
 
     // When
-    const result = await transferEventIndexerService.indexFromLogs([]);
+    const result = await transferEventIndexerService.collectFromLogs([]);
 
     // Then
     expect(transferEventDecoder.decode).not.toHaveBeenCalled();
     expect(transactionReader.getTransactionsByHashes).toHaveBeenCalledWith([]);
 
-    expect(transferEventSaveService.saveNewTransactions).toHaveBeenCalledWith(
-      [],
-    );
-    expect(transferEventSaveService.saveNewTransferEvents).toHaveBeenCalledWith(
-      [],
-    );
-
-    expect(result).toEqual({
-      logCount: 0,
-      decodedTransferEventCount: 0,
-      indexedTransferEventCount: 0,
-      transactionCount: 0,
-    });
+    expect(result).toEqual({ transactions: [], transferEvents: [] });
   });
 });

@@ -1,27 +1,50 @@
 import "dotenv/config";
 import { Injectable } from "@nestjs/common";
-import { createPublicClient, http, parseAbiItem } from "viem";
+import {
+  Address,
+  BaseError,
+  createPublicClient,
+  getAddress,
+  Hash,
+  http,
+  parseAbiItem,
+} from "viem";
 import { sepolia } from "viem/chains";
 import { Log } from "@/transfer-indexing/domain/model/log";
 import { Transaction } from "@/transfer-indexing/domain/model/transaction";
 import { BlockchainClient } from "../domain/protocol/blockchain-client.protocol";
 
-const infuraApiKey = process.env.INFURA_API_KEY;
+function getRpcUrl(): string {
+  if (process.env.RPC_URL) return process.env.RPC_URL;
 
-if (!infuraApiKey) {
-  throw new Error("INFURA_API_KEY is not defined");
+  const infuraApiKey = process.env.INFURA_API_KEY;
+
+  if (!infuraApiKey) {
+    throw new Error("INFURA_API_KEY or RPC_URL is required");
+  }
+
+  return `https://sepolia.infura.io/v3/${infuraApiKey}`;
 }
 
-const rpcUrl = `https://sepolia.infura.io/v3/${infuraApiKey}`;
 const transferEvent = parseAbiItem(
   "event Transfer(address indexed from, address indexed to, uint256 value)",
 );
 
+const BLOCK_RANGE_ERROR = /block range|specify an address/i;
+const RESULT_COUNT_ERROR = /more than \d+ results|response size/i;
+
+function matchesRpcError(error: unknown, pattern: RegExp): boolean {
+  if (!(error instanceof BaseError)) return false;
+  return pattern.test(error.details ?? "");
+}
+
 @Injectable()
 export class ViemBlockchainClient implements BlockchainClient {
+  private maxBlockRange: bigint | null = null;
+
   private readonly client = createPublicClient({
     chain: sepolia,
-    transport: http(rpcUrl, {
+    transport: http(getRpcUrl(), {
       batch: {
         batchSize: 10,
         wait: 100,
@@ -30,54 +53,106 @@ export class ViemBlockchainClient implements BlockchainClient {
   });
 
   async getLatestBlockNumber(): Promise<bigint> {
-    return this.client.getBlockNumber();
+    // viem이 몇 초 동안 이전 번호를 돌려주지 않게 캐시를 끈다.
+    return this.client.getBlockNumber({ cacheTime: 0 });
   }
 
-  async getLogsByBlockNumber(blockNumber: bigint): Promise<Log[]> {
-    return this.getLogsInBlockRange(blockNumber, blockNumber);
-  }
-
-  async getLogsInBlockRange(
+  // 지갑이 보낸 전송과 받은 전송을 나눠서 요청하고, 두 번 나온 로그는 하나만 남긴다.
+  async getTransferLogs(
     fromBlock: bigint,
     toBlock: bigint,
+    walletAddress: string,
   ): Promise<Log[]> {
-    const logs = await this.client.getLogs({
-      fromBlock,
-      toBlock,
-      event: transferEvent,
-      strict: true,
-    });
+    const wallet = getAddress(walletAddress);
+    const [sent, received] = await Promise.all([
+      this.fetchTransferLogs(fromBlock, toBlock, { from: wallet }),
+      this.fetchTransferLogs(fromBlock, toBlock, { to: wallet }),
+    ]);
 
-    if (logs.length === 0) return [];
+    const uniqueLogs = new Map(
+      [...sent, ...received].map((log) => [
+        `${log.transactionHash}:${log.logIndex}`,
+        log,
+      ]),
+    );
+    const timestamps = await this.getMissingTimestamps([
+      ...uniqueLogs.values(),
+    ]);
 
-    return logs.flatMap((log) => {
-      const blockNumberValue = log.blockNumber;
-      const transactionHash = log.transactionHash;
-      const blockTimestamp = log.blockTimestamp;
-      const logIndex = log.logIndex;
-
-      if (
-        blockNumberValue === null ||
-        blockNumberValue === undefined ||
-        !transactionHash ||
-        logIndex === null ||
-        logIndex === undefined
-      ) {
-        return [];
-      }
-
-      return [
+    return [...uniqueLogs.values()]
+      .sort((a, b) =>
+        a.blockNumber === b.blockNumber
+          ? a.logIndex - b.logIndex
+          : a.blockNumber < b.blockNumber
+            ? -1
+            : 1,
+      )
+      .map((log) =>
         Log.create(
           log.address,
           [...log.topics],
           log.data,
-          blockNumberValue,
-          Number(blockTimestamp),
-          transactionHash,
-          Number(logIndex),
+          log.blockNumber,
+          Number(log.blockTimestamp ?? timestamps.get(log.blockHash)),
+          log.transactionHash,
+          log.logIndex,
         ),
-      ];
-    });
+      );
+  }
+
+  // RPC가 범위가 넓다고 거절하면 반으로 나눠서 다시 요청한다.
+  // 허용된 크기를 기억해서 다음부터는 거절될 요청을 보내지 않는다.
+  private async fetchTransferLogs(
+    fromBlock: bigint,
+    toBlock: bigint,
+    args: { from: Address } | { to: Address },
+  ) {
+    const request = () =>
+      this.client.getLogs({
+        fromBlock,
+        toBlock,
+        event: transferEvent,
+        args,
+        strict: true,
+      });
+
+    const blockCount = toBlock - fromBlock + 1n;
+
+    if (this.maxBlockRange === null || blockCount <= this.maxBlockRange) {
+      try {
+        return await request();
+      } catch (error) {
+        if (blockCount === 1n) throw error;
+
+        if (matchesRpcError(error, BLOCK_RANGE_ERROR)) {
+          this.maxBlockRange = (blockCount + 1n) / 2n;
+        } else if (!matchesRpcError(error, RESULT_COUNT_ERROR)) {
+          throw error;
+        }
+      }
+    }
+
+    const middle = (fromBlock + toBlock) / 2n;
+    const left: Awaited<ReturnType<typeof request>> =
+      await this.fetchTransferLogs(fromBlock, middle, args);
+    const right: Awaited<ReturnType<typeof request>> =
+      await this.fetchTransferLogs(middle + 1n, toBlock, args);
+    return [...left, ...right];
+  }
+
+  // 로그에 시간을 넣어 주지 않는 RPC에서는 블록을 조회해서 채운다.
+  private async getMissingTimestamps(
+    logs: { blockHash: Hash; blockTimestamp?: bigint | undefined }[],
+  ): Promise<Map<Hash, bigint>> {
+    const blockHashes = new Set(
+      logs
+        .filter((log) => log.blockTimestamp === undefined)
+        .map((log) => log.blockHash),
+    );
+    const blocks = await Promise.all(
+      [...blockHashes].map((blockHash) => this.client.getBlock({ blockHash })),
+    );
+    return new Map(blocks.map((block) => [block.hash, block.timestamp]));
   }
 
   async getTransactionsByBlockNumber(
@@ -121,31 +196,35 @@ export class ViemBlockchainClient implements BlockchainClient {
     return transactions;
   }
 
+  // 트랜잭션을 함께 조회하고, 같은 블록은 한 번만 조회한다.
   async getTransactionsByHashes(txHashes: string[]): Promise<Transaction[]> {
-    const transactions: Transaction[] = [];
-
-    for (const txHash of txHashes) {
-      const tx = await this.client.getTransaction({
-        hash: txHash as `0x${string}`,
-      });
-
-      const block = await this.client.getBlock({
-        blockHash: tx.blockHash as `0x${string}`,
-      });
-
-      transactions.push(
-        Transaction.create(
-          tx.hash,
-          tx.from,
-          tx.to?.toString() ?? "",
-          tx.value,
-          tx.blockHash,
-          block.number,
-          Number(block.timestamp),
+    const transactions = await Promise.all(
+      txHashes.map((txHash) =>
+        this.client.getTransaction({ hash: txHash as Hash }),
+      ),
+    );
+    const blockHashes = [...new Set(transactions.map((tx) => tx.blockHash))];
+    const blocks = new Map(
+      await Promise.all(
+        blockHashes.map(
+          async (blockHash) =>
+            [blockHash, await this.client.getBlock({ blockHash })] as const,
         ),
-      );
-    }
+      ),
+    );
 
-    return transactions;
+    return transactions.map((tx) => {
+      const block = blocks.get(tx.blockHash)!;
+
+      return Transaction.create(
+        tx.hash,
+        tx.from,
+        tx.to?.toString() ?? "",
+        tx.value,
+        tx.blockHash,
+        block.number,
+        Number(block.timestamp),
+      );
+    });
   }
 }

@@ -1,23 +1,23 @@
-import { Injectable } from "@nestjs/common";
-import { CheckpointService } from "@/checkpoint/application/checkpoint.service";
-import { CheckpointType } from "@/shared/types/checkpoint-type.enum";
+import { Injectable, Logger } from "@nestjs/common";
 import { TransferEventService } from "@/transfer-indexing/application/transfer-event.service";
-
-type BackfillBatch = {
-  fromBlock: bigint;
-  toBlock: bigint;
-};
+import { BlockRange } from "../domain/model/block-range";
+import { SyncJob } from "../domain/model/sync-job";
+import { IndexedBlockRepository } from "../domain/repository/indexed-block.repository";
 
 @Injectable()
 export class BlockBatchProcessor {
+  private readonly logger = new Logger(BlockBatchProcessor.name);
+
   constructor(
     private readonly transferEventService: TransferEventService,
-    private readonly checkpointService: CheckpointService,
+    private readonly indexedBlockRepository: IndexedBlockRepository,
   ) {}
 
-  // 생성된 배치 목록을 순차적으로 처리
-  async processAllBackfill(
-    batches: BackfillBatch[],
+  // 배치를 concurrency개씩 동시에 처리한다.
+  // 하나가 실패해도 함께 시작한 배치는 저장을 마친 뒤 오류를 알린다.
+  async processAll(
+    job: SyncJob,
+    batches: BlockRange[],
     concurrency = 3,
   ): Promise<void> {
     if (concurrency <= 0) {
@@ -25,49 +25,33 @@ export class BlockBatchProcessor {
     }
 
     for (let i = 0; i < batches.length; i += concurrency) {
-      const chunk = batches.slice(i, i + concurrency);
-
-      const lastBatch = chunk[chunk.length - 1];
-      if (!lastBatch) {
-        continue;
-      }
-
-      await Promise.all(chunk.map((batch) => this.processBackfill(batch)));
-
-      await this.checkpointService.upsertCheckpoint(
-        lastBatch.toBlock,
-        CheckpointType.BACKFILL,
+      const results = await Promise.allSettled(
+        batches
+          .slice(i, i + concurrency)
+          .map((batch) => this.process(job, batch)),
       );
+
+      const failed = results.find((result) => result.status === "rejected");
+      if (failed) throw failed.reason;
     }
   }
 
-  // 하나의 배치 범위를 기준으로 백필 수행
-  async processBackfill(batch: BackfillBatch): Promise<void> {
-    const { fromBlock, toBlock } = batch;
-    const result = await this.transferEventService.indexByBlockRange(
-      fromBlock,
-      toBlock,
-    );
+  // 블록 범위 하나를 읽고, 전송 기록과 읽은 구간을 함께 저장한다.
+  async process(job: SyncJob, range: BlockRange): Promise<void> {
+    const { transactions, transferEvents } =
+      await this.transferEventService.collectByBlockRange(
+        range.fromBlock,
+        range.toBlock,
+      );
 
-    console.log(
-      `[BlockBatchProcessor] indexed transfer events: ${result.indexedTransferEventCount}`,
-    );
-  }
+    await this.indexedBlockRepository.saveBatch(job, {
+      range,
+      transactions,
+      transferEvents,
+    });
 
-  // 블록 하나를 처리
-  async processForwardfillBlock(blockNumber: bigint): Promise<void> {
-    const result = await this.transferEventService.indexByBlockRange(
-      blockNumber,
-      blockNumber,
-    );
-
-    console.log(
-      `[BlockBatchProcessor] indexed forwardfill transfer events: ${result.indexedTransferEventCount}`,
-    );
-
-    await this.checkpointService.upsertCheckpoint(
-      blockNumber,
-      CheckpointType.FORWARDFILL,
+    this.logger.log(
+      `${job.type} ${range.fromBlock}~${range.toBlock}: ${transferEvents.length} transfer events`,
     );
   }
 }

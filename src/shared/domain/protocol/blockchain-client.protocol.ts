@@ -5,8 +5,11 @@ export const BLOCKCHAIN_CLIENT = Symbol("BLOCKCHAIN_CLIENT");
 
 export interface BlockchainClient {
   getLatestBlockNumber(): Promise<bigint>;
-  getLogsByBlockNumber(blockNumber: bigint): Promise<Log[]>;
-  getLogsInBlockRange(fromBlock: bigint, toBlock: bigint): Promise<Log[]>;
+  getTransferLogs(
+    fromBlock: bigint,
+    toBlock: bigint,
+    walletAddress: string,
+  ): Promise<Log[]>;
   getTransactionsByBlockNumber(blockNumber: bigint): Promise<Transaction[]>;
   getTransactionsInBlockRange(
     fromBlock: bigint,

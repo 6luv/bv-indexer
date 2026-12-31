@@ -3,21 +3,26 @@ import { Transaction } from "@/transfer-indexing/domain/model/transaction";
 import { TransactionRepository } from "@/transfer-indexing/domain/repository/transaction.repository";
 import { Injectable } from "@nestjs/common";
 
+export function toTransactionRow(transaction: Transaction) {
+  return {
+    hash: transaction.getHash(),
+    fromAddress: transaction.getFrom(),
+    toAddress: transaction.getTo(),
+    // uint256은 BIGINT보다 커서 문자열로 넘겨 DECIMAL에 저장한다.
+    value: transaction.getValue().toString(),
+    blockHash: transaction.getBlockHash(),
+    blockNumber: transaction.getBlockNumber(),
+    blockTimestamp: transaction.getBlockTimestamp(),
+  };
+}
+
 @Injectable()
 export class PostgresTransactionRepository implements TransactionRepository {
   async saveTransaction(transaction: Transaction): Promise<void> {
     await prisma.transaction.upsert({
       where: { hash: transaction.getHash() },
       update: {},
-      create: {
-        hash: transaction.getHash(),
-        fromAddress: transaction.getFrom(),
-        toAddress: transaction.getTo(),
-        value: transaction.getValue(),
-        blockHash: transaction.getBlockHash(),
-        blockNumber: transaction.getBlockNumber(),
-        blockTimestamp: transaction.getBlockTimestamp(),
-      },
+      create: toTransactionRow(transaction),
     });
   }
 
@@ -40,7 +45,7 @@ export class PostgresTransactionRepository implements TransactionRepository {
       row.hash,
       row.fromAddress,
       row.toAddress ?? "",
-      row.value,
+      BigInt(row.value.toFixed()),
       row.blockHash,
       row.blockNumber,
       Number(row.blockTimestamp),
@@ -59,7 +64,7 @@ export class PostgresTransactionRepository implements TransactionRepository {
         row.hash,
         row.fromAddress,
         row.toAddress ?? "",
-        row.value,
+        BigInt(row.value.toFixed()),
         row.blockHash,
         row.blockNumber,
         Number(row.blockTimestamp),

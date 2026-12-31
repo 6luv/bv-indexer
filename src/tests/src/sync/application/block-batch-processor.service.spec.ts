@@ -1,183 +1,85 @@
-import { CheckpointService } from "@/checkpoint/application/checkpoint.service";
-import { CheckpointType } from "@/shared/types/checkpoint-type.enum";
+import { Logger } from "@nestjs/common";
 import { BlockBatchProcessor } from "@/sync/application/block-batch-processor.service";
+import { IndexedBlockRepository } from "@/sync/domain/repository/indexed-block.repository";
+import { createSyncJob } from "@/tests/support/sync-job";
 import { TransferEventService } from "@/transfer-indexing/application/transfer-event.service";
 
 describe("BlockBatchProcessor", () => {
+  const job = createSyncJob();
+  const batches = [1n, 11n, 21n, 31n].map((fromBlock) => ({
+    fromBlock,
+    toBlock: fromBlock + 9n,
+  }));
+
   let transferEventService: jest.Mocked<TransferEventService>;
-  let checkpointService: jest.Mocked<CheckpointService>;
-  let blockBatchProcessor: BlockBatchProcessor;
+  let indexedBlockRepository: jest.Mocked<IndexedBlockRepository>;
+  let processor: BlockBatchProcessor;
 
   beforeEach(() => {
+    jest.spyOn(Logger.prototype, "log").mockImplementation(() => undefined);
     transferEventService = {
-      indexByBlockRange: jest.fn(),
-      indexByBlockNumber: jest.fn(),
+      collectByBlockRange: jest
+        .fn()
+        .mockResolvedValue({ transactions: [], transferEvents: [] }),
     } as unknown as jest.Mocked<TransferEventService>;
-
-    checkpointService = {
-      upsertCheckpoint: jest.fn(),
-    } as unknown as jest.Mocked<CheckpointService>;
-
-    blockBatchProcessor = new BlockBatchProcessor(
+    indexedBlockRepository = { findRanges: jest.fn(), saveBatch: jest.fn() };
+    processor = new BlockBatchProcessor(
       transferEventService,
-      checkpointService,
+      indexedBlockRepository,
     );
   });
 
-  it("배치 목록을 concurrency 단위로 병렬 처리하고 chunk마다 체크포인트를 갱신해야 한다.", async () => {
-    // Given
-    const batches = [
-      { fromBlock: 1n, toBlock: 3n },
-      { fromBlock: 4n, toBlock: 6n },
-      { fromBlock: 7n, toBlock: 9n },
-      { fromBlock: 10n, toBlock: 10n },
-    ];
+  afterEach(() => jest.restoreAllMocks());
 
-    transferEventService.indexByBlockRange.mockResolvedValue({
-      logCount: 0,
-      decodedTransferEventCount: 0,
-      indexedTransferEventCount: 0,
-      transactionCount: 0,
+  it("전송 기록과 읽은 구간을 한 번에 저장해야 한다.", async () => {
+    await processor.process(job, batches[0]!);
+
+    expect(indexedBlockRepository.saveBatch).toHaveBeenCalledTimes(1);
+    expect(indexedBlockRepository.saveBatch).toHaveBeenCalledWith(job, {
+      range: batches[0],
+      transactions: [],
+      transferEvents: [],
+    });
+  });
+
+  it("concurrency 개수만큼만 동시에 시작해야 한다.", async () => {
+    let running = 0;
+    let maxRunning = 0;
+    transferEventService.collectByBlockRange.mockImplementation(async () => {
+      running += 1;
+      maxRunning = Math.max(maxRunning, running);
+      await new Promise((resolve) => setImmediate(resolve));
+      running -= 1;
+      return { transactions: [], transferEvents: [] };
     });
 
-    // When
-    await blockBatchProcessor.processAllBackfill(batches);
+    await processor.processAll(job, batches, 3);
 
-    // Then
-    expect(transferEventService.indexByBlockRange).toHaveBeenCalledTimes(4);
-    expect(transferEventService.indexByBlockRange).toHaveBeenNthCalledWith(
-      1,
-      1n,
-      3n,
-    );
-    expect(transferEventService.indexByBlockRange).toHaveBeenNthCalledWith(
-      2,
-      4n,
-      6n,
-    );
-    expect(transferEventService.indexByBlockRange).toHaveBeenNthCalledWith(
-      3,
-      7n,
-      9n,
-    );
-    expect(transferEventService.indexByBlockRange).toHaveBeenNthCalledWith(
-      4,
-      10n,
-      10n,
-    );
-    expect(checkpointService.upsertCheckpoint).toHaveBeenCalledTimes(2);
-    expect(checkpointService.upsertCheckpoint).toHaveBeenNthCalledWith(
-      1,
-      9n,
-      CheckpointType.BACKFILL,
-    );
-    expect(checkpointService.upsertCheckpoint).toHaveBeenNthCalledWith(
-      2,
-      10n,
-      CheckpointType.BACKFILL,
-    );
+    expect(maxRunning).toBe(3);
+    expect(indexedBlockRepository.saveBatch).toHaveBeenCalledTimes(4);
   });
 
-  it("chunk 처리 중 하나라도 실패하면 해당 chunk의 체크포인트를 갱신하지 않아야 한다.", async () => {
-    // Given
-    const batches = [
-      { fromBlock: 1n, toBlock: 3n },
-      { fromBlock: 4n, toBlock: 6n },
-      { fromBlock: 7n, toBlock: 9n },
-    ];
+  it("하나가 실패하면 함께 시작한 배치만 저장하고 다음 배치는 시작하지 않아야 한다.", async () => {
+    transferEventService.collectByBlockRange.mockImplementation(
+      async (fromBlock) => {
+        if (fromBlock === 11n) throw new Error("rpc failed");
+        return { transactions: [], transferEvents: [] };
+      },
+    );
 
-    transferEventService.indexByBlockRange
-      .mockResolvedValueOnce({
-        logCount: 0,
-        decodedTransferEventCount: 0,
-        indexedTransferEventCount: 0,
-        transactionCount: 0,
-      })
-      .mockRejectedValueOnce(new Error("RPC Error"))
-      .mockResolvedValueOnce({
-        logCount: 0,
-        decodedTransferEventCount: 0,
-        indexedTransferEventCount: 0,
-        transactionCount: 0,
-      });
+    await expect(processor.processAll(job, batches, 3)).rejects.toThrow(
+      "rpc failed",
+    );
 
-    // When & Then
-    await expect(
-      blockBatchProcessor.processAllBackfill(batches),
-    ).rejects.toThrow("RPC Error");
-    expect(transferEventService.indexByBlockRange).toHaveBeenCalledTimes(3);
-    expect(checkpointService.upsertCheckpoint).not.toHaveBeenCalled();
+    const savedRanges = indexedBlockRepository.saveBatch.mock.calls.map(
+      ([, batch]) => batch.range,
+    );
+    expect(savedRanges).toEqual([batches[0], batches[2]]);
   });
 
-  it("concurrency 개수만큼 배치를 병렬로 시작해야 한다.", async () => {
-    // Given
-    const batches = [
-      { fromBlock: 1n, toBlock: 3n },
-      { fromBlock: 4n, toBlock: 6n },
-      { fromBlock: 7n, toBlock: 9n },
-      { fromBlock: 10n, toBlock: 12n },
-    ];
-
-    const result = {
-      logCount: 0,
-      decodedTransferEventCount: 0,
-      indexedTransferEventCount: 0,
-      transactionCount: 0,
-    };
-
-    let resolveFirst!: (value: typeof result) => void;
-
-    const firstPromise = new Promise<typeof result>((resolve) => {
-      resolveFirst = resolve;
-    });
-
-    transferEventService.indexByBlockRange
-      .mockReturnValueOnce(firstPromise)
-      .mockResolvedValueOnce(result)
-      .mockResolvedValueOnce(result)
-      .mockResolvedValueOnce(result);
-
-    // When
-    const promise = blockBatchProcessor.processAllBackfill(batches, 3);
-
-    // Then
-    // 첫 번째 배치가 아직 끝나지 않았는데도 concurrency=3만큼 호출되어야 함
-    expect(transferEventService.indexByBlockRange).toHaveBeenCalledTimes(3);
-    expect(transferEventService.indexByBlockRange).toHaveBeenNthCalledWith(
-      1,
-      1n,
-      3n,
-    );
-    expect(transferEventService.indexByBlockRange).toHaveBeenNthCalledWith(
-      2,
-      4n,
-      6n,
-    );
-    expect(transferEventService.indexByBlockRange).toHaveBeenNthCalledWith(
-      3,
-      7n,
-      9n,
-    );
-
-    // 첫 번째 chunk가 끝나기 전에는 4번째 배치는 시작되면 안 됨
-    expect(transferEventService.indexByBlockRange).not.toHaveBeenCalledWith(
-      10n,
-      12n,
-    );
-
-    // 첫 번째 배치를 완료시켜서 첫 chunk 전체가 끝나게 함
-    resolveFirst(result);
-    await promise;
-    expect(transferEventService.indexByBlockRange).toHaveBeenCalledTimes(4);
-    expect(checkpointService.upsertCheckpoint).toHaveBeenNthCalledWith(
-      1,
-      9n,
-      CheckpointType.BACKFILL,
-    );
-    expect(checkpointService.upsertCheckpoint).toHaveBeenNthCalledWith(
-      2,
-      12n,
-      CheckpointType.BACKFILL,
+  it("concurrency가 0 이하면 에러가 발생해야 한다.", async () => {
+    await expect(processor.processAll(job, batches, 0)).rejects.toThrow(
+      "concurrency must be greater than 0",
     );
   });
 });

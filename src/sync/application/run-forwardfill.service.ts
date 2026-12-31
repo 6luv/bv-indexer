@@ -1,6 +1,5 @@
-import { CheckpointService } from "@/checkpoint/application/checkpoint.service";
-import { CheckpointType } from "@/shared/types/checkpoint-type.enum";
 import { Injectable } from "@nestjs/common";
+import { SyncJob } from "../domain/model/sync-job";
 import { BlockReader } from "../domain/protocol/block-reader.protocol";
 import { BlockBatchProcessor } from "./block-batch-processor.service";
 
@@ -10,7 +9,6 @@ export class RunForwardfillService {
 
   constructor(
     private readonly blockReader: BlockReader,
-    private readonly checkpointService: CheckpointService,
     private readonly pollingIntervalMs: number = 3000,
     private readonly blockBatchProcessor: BlockBatchProcessor,
   ) {}
@@ -19,27 +17,18 @@ export class RunForwardfillService {
     this.shouldStop = true;
   }
 
-  async runForwardfill(): Promise<void> {
-    this.shouldStop = false;
+  // 작업의 시작 블록부터 새 블록을 계속 따라간다.
+  async runForwardfill(job: SyncJob): Promise<void> {
+    let nextBlockNumber = job.startBlock;
 
-    const checkpoint = await this.checkpointService.getCheckpointByType(
-      CheckpointType.FORWARDFILL,
-    );
-
-    const nextBlockNumber = checkpoint
-      ? checkpoint.getLastProcessedBlock() + 1n
-      : await this.blockReader.getLatestBlockNumber();
-
-    await this.startForwardfillLoop(nextBlockNumber);
-  }
-
-  // Forwardfill 반복 실행
-  private async startForwardfillLoop(nextBlockNumber: bigint): Promise<void> {
     while (!this.shouldStop) {
       const latestBlockNumber = await this.blockReader.getLatestBlockNumber();
 
       while (nextBlockNumber <= latestBlockNumber && !this.shouldStop) {
-        await this.blockBatchProcessor.processForwardfillBlock(nextBlockNumber);
+        await this.blockBatchProcessor.process(job, {
+          fromBlock: nextBlockNumber,
+          toBlock: nextBlockNumber,
+        });
         nextBlockNumber += 1n;
       }
 

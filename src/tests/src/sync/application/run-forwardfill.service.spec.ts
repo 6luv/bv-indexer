@@ -1,111 +1,66 @@
-import { CheckpointService } from "@/checkpoint/application/checkpoint.service";
-import { CheckpointType } from "@/shared/types/checkpoint-type.enum";
-import { Checkpoint } from "@/checkpoint/domain/model/checkpoint";
+import { JobType } from "@/shared/types/job-type.enum";
+import { BlockBatchProcessor } from "@/sync/application/block-batch-processor.service";
 import { RunForwardfillService } from "@/sync/application/run-forwardfill.service";
 import { BlockReader } from "@/sync/domain/protocol/block-reader.protocol";
-import { BlockBatchProcessor } from "@/sync/application/block-batch-processor.service";
-import { TransferEventService } from "@/transfer-indexing/application/transfer-event.service";
+import { createSyncJob } from "@/tests/support/sync-job";
 
 describe("RunForwardfillService", () => {
+  const job = createSyncJob({
+    type: JobType.FORWARDFILL,
+    startBlock: 101n,
+    endBlock: null,
+    batchSize: null,
+  });
+
   let blockReader: jest.Mocked<BlockReader>;
-  let checkpointService: jest.Mocked<CheckpointService>;
-  let runForwardfillService: RunForwardfillService;
   let blockBatchProcessor: jest.Mocked<BlockBatchProcessor>;
+  let service: RunForwardfillService;
 
   beforeEach(() => {
-    blockReader = {
-      getLatestBlockNumber: jest.fn(),
-    } as unknown as jest.Mocked<BlockReader>;
-
-    checkpointService = {
-      getCheckpointByType: jest.fn(),
-      upsertCheckpoint: jest.fn(),
-      deleteCheckpoint: jest.fn(),
-    } as unknown as jest.Mocked<CheckpointService>;
-
+    blockReader = { getLatestBlockNumber: jest.fn() };
     blockBatchProcessor = {
-      processAll: jest.fn(),
-      processForwardfillBlock: jest.fn(),
+      process: jest.fn(),
     } as unknown as jest.Mocked<BlockBatchProcessor>;
-
-    runForwardfillService = new RunForwardfillService(
-      blockReader,
-      checkpointService,
-      10_000,
-      blockBatchProcessor,
-    );
+    service = new RunForwardfillService(blockReader, 1, blockBatchProcessor);
   });
 
-  it("체크포인트가 없으면 최신 블록부터 Forwardfill을 시작해야 한다.", async () => {
-    // Given
-    checkpointService.getCheckpointByType.mockResolvedValue(null);
-    blockReader.getLatestBlockNumber.mockResolvedValue(100n);
-
-    blockBatchProcessor.processForwardfillBlock.mockImplementation(async () => {
-      runForwardfillService.stop();
+  it("시작 블록부터 최신 블록까지 빠짐없이 처리하고 새 블록을 이어서 처리해야 한다.", async () => {
+    blockReader.getLatestBlockNumber
+      .mockResolvedValueOnce(102n)
+      .mockResolvedValueOnce(102n)
+      .mockResolvedValue(103n);
+    blockBatchProcessor.process.mockImplementation(async (_job, range) => {
+      if (range.toBlock === 103n) service.stop();
     });
 
-    // When
-    await runForwardfillService.runForwardfill();
+    await service.runForwardfill(job);
 
-    // Then
-    expect(checkpointService.getCheckpointByType).toHaveBeenCalledWith(
-      CheckpointType.FORWARDFILL,
-    );
-    expect(blockReader.getLatestBlockNumber).toHaveBeenCalled();
-    expect(blockBatchProcessor.processForwardfillBlock).toHaveBeenCalledWith(
-      100n,
-    );
+    expect(
+      blockBatchProcessor.process.mock.calls.map(([, range]) => range),
+    ).toEqual([
+      { fromBlock: 101n, toBlock: 101n },
+      { fromBlock: 102n, toBlock: 102n },
+      { fromBlock: 103n, toBlock: 103n },
+    ]);
   });
 
-  // it("체크포인트가 있으면 마지막 처리 블록 다음부터 처리해야 한다.", async () => {});
-
   it("처리할 새 블록이 없으면 BlockBatchProcessor를 호출하지 않아야 한다.", async () => {
-    // Given
-    const checkpoint = Checkpoint.create(
-      CheckpointType.FORWARDFILL,
-      100n,
-      Math.floor(Date.now() / 1000),
-    );
-
-    checkpointService.getCheckpointByType.mockResolvedValue(checkpoint);
-
     blockReader.getLatestBlockNumber.mockImplementation(async () => {
-      runForwardfillService.stop();
+      service.stop();
       return 100n;
     });
 
-    // When
-    await runForwardfillService.runForwardfill();
+    await service.runForwardfill(job);
 
-    // Then
-    expect(blockBatchProcessor.processForwardfillBlock).not.toHaveBeenCalled();
+    expect(blockBatchProcessor.process).not.toHaveBeenCalled();
   });
 
-  it("stop이 호출되면 중단해야 한다.", async () => {
-    // Given
-    const checkpoint = Checkpoint.create(
-      CheckpointType.FORWARDFILL,
-      100n,
-      Math.floor(Date.now() / 1000),
-    );
-
-    checkpointService.getCheckpointByType.mockResolvedValue(checkpoint);
+  it("stop이 호출되면 남은 블록을 처리하지 않고 중단해야 한다.", async () => {
     blockReader.getLatestBlockNumber.mockResolvedValue(105n);
+    blockBatchProcessor.process.mockImplementation(async () => service.stop());
 
-    blockBatchProcessor.processForwardfillBlock.mockImplementation(async () => {
-      runForwardfillService.stop();
-    });
+    await service.runForwardfill(job);
 
-    // When
-    await runForwardfillService.runForwardfill();
-
-    // Then
-    expect(blockBatchProcessor.processForwardfillBlock).toHaveBeenCalledTimes(
-      1,
-    );
-    expect(blockBatchProcessor.processForwardfillBlock).toHaveBeenCalledWith(
-      101n,
-    );
+    expect(blockBatchProcessor.process).toHaveBeenCalledTimes(1);
   });
 });

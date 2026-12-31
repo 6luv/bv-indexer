@@ -1,325 +1,223 @@
-import { SyncController } from "@/sync/entry-point/sync.controller";
-import { CheckpointService } from "@/checkpoint/application/checkpoint.service";
-import { CheckpointType } from "@/shared/types/checkpoint-type.enum";
+import { Logger } from "@nestjs/common";
+import { JobType } from "@/shared/types/job-type.enum";
 import { BlockReader } from "@/sync/domain/protocol/block-reader.protocol";
+import { IndexedBlockRepository } from "@/sync/domain/repository/indexed-block.repository";
+import { SyncJobRepository } from "@/sync/domain/repository/sync-job.repository";
+import { SyncController } from "@/sync/entry-point/sync.controller";
+import { createSyncJob } from "@/tests/support/sync-job";
 import { LogReader } from "@/transfer-indexing/domain/protocol/log-reader.protocol";
 import { TransactionReader } from "@/transfer-indexing/domain/protocol/transaction-reader.protocol";
-import { Erc20TransferEventDecoder } from "@/transfer-indexing/infrastructure/decoder/erc20-transfer-event.decoder";
 import { TransactionRepository } from "@/transfer-indexing/domain/repository/transaction.repository";
 import { TransferEventRepository } from "@/transfer-indexing/domain/repository/transfer-event.repository";
-import { RunBackfillService } from "@/sync/application/run-backfill.service";
-import { RunForwardfillService } from "@/sync/application/run-forwardfill.service";
+import { Erc20TransferEventDecoder } from "@/transfer-indexing/infrastructure/decoder/erc20-transfer-event.decoder";
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 describe("SyncController", () => {
-  let syncController: SyncController;
-  let checkpointService: jest.Mocked<CheckpointService>;
+  const targetWalletAddress = "0x" + "a".repeat(40);
+  const backfillBody = {
+    targetWalletAddress,
+    startBlock: 100,
+    endBlock: 109,
+    batchSize: 10,
+  };
+
+  let syncJobRepository: jest.Mocked<SyncJobRepository>;
+  let indexedBlockRepository: jest.Mocked<IndexedBlockRepository>;
   let blockReader: jest.Mocked<BlockReader>;
   let logReader: jest.Mocked<LogReader>;
-  let transactionReader: jest.Mocked<TransactionReader>;
-  let transferEventDecoder: jest.Mocked<Erc20TransferEventDecoder>;
-  let transactionRepository: jest.Mocked<TransactionRepository>;
-  let transferEventRepository: jest.Mocked<TransferEventRepository>;
+  let controller: SyncController;
 
   beforeEach(() => {
-    checkpointService = {
-      getCheckpointByType: jest.fn(),
-      upsertCheckpoint: jest.fn(),
-      deleteCheckpoint: jest.fn(),
-    } as unknown as jest.Mocked<CheckpointService>;
+    jest.spyOn(Logger.prototype, "log").mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
 
+    syncJobRepository = {
+      create: jest.fn(async (job) => createSyncJob(job)),
+      finish: jest.fn(),
+      findLatest: jest.fn().mockResolvedValue(null),
+      findLastProcessedBlock: jest.fn().mockResolvedValue(null),
+      stopInterrupted: jest.fn(),
+    };
+    indexedBlockRepository = {
+      findRanges: jest.fn().mockResolvedValue([]),
+      saveBatch: jest.fn(),
+    };
     blockReader = {
-      getLatestBlockNumber: jest.fn(),
-    } as unknown as jest.Mocked<BlockReader>;
+      getLatestBlockNumber: jest.fn().mockResolvedValue(1000n),
+    };
+    logReader = { getTransferLogs: jest.fn().mockResolvedValue([]) };
 
-    logReader = {
-      getLogsByBlockNumber: jest.fn(),
-      getLogsInBlockRange: jest.fn(),
-    } as unknown as jest.Mocked<LogReader>;
-
-    transactionReader = {
-      getTransactionsByBlockNumber: jest.fn(),
-      getTransactionsInBlockRange: jest.fn(),
-      getTransactionsByHashes: jest.fn(),
-    } as unknown as jest.Mocked<TransactionReader>;
-
-    transferEventDecoder = {
-      decode: jest.fn(),
-    } as unknown as jest.Mocked<Erc20TransferEventDecoder>;
-
-    transactionRepository = {
-      count: jest.fn(),
-    } as unknown as jest.Mocked<TransactionRepository>;
-
-    transferEventRepository = {
-      count: jest.fn(),
-    } as unknown as jest.Mocked<TransferEventRepository>;
-
-    syncController = new SyncController(
-      checkpointService,
+    controller = new SyncController(
+      syncJobRepository,
+      indexedBlockRepository,
       blockReader,
       logReader,
-      transactionReader,
-      transferEventDecoder,
-      transactionRepository,
-      transferEventRepository,
+      {
+        getTransactionsByHashes: jest.fn().mockResolvedValue([]),
+      } as unknown as TransactionReader,
+      new Erc20TransferEventDecoder(),
+      {
+        count: jest.fn().mockResolvedValue(3),
+      } as unknown as TransactionRepository,
+      {
+        count: jest.fn().mockResolvedValue(2),
+      } as unknown as TransferEventRepository,
     );
   });
 
-  it("Backfill 요청이 들어오면 작업을 비동기로 시작하고 started 응답을 반환해야 한다.", async () => {
-    // Given
-    const runBackfill = jest.fn().mockResolvedValue(undefined);
+  afterEach(async () => {
+    await controller.stopForwardfill();
+    await flush();
+    jest.restoreAllMocks();
+  });
 
-    const runBackfillService = {
-      runBackfill,
-    } as unknown as RunBackfillService;
-
-    jest
-      .spyOn(syncController as any, "createRunBackfillService")
-      .mockReturnValue(runBackfillService);
-
-    // When
-    const result = await syncController.backfill({
-      targetWalletAddress: "0x" + "a".repeat(40),
-      startBlock: 1,
-      endBlock: 10,
-      batchSize: 3,
-    });
-
-    // Then
-    expect(result).toEqual({
+  it("Backfill 요청이 들어오면 바로 응답하고, 끝나면 COMPLETED로 저장해야 한다.", async () => {
+    await expect(controller.backfill(backfillBody)).resolves.toEqual({
       ok: true,
       message: "Backfill started",
     });
-    expect(runBackfill).toHaveBeenCalledTimes(1);
-    expect(runBackfill).toHaveBeenCalledWith(1n, 10n, 3);
+    await flush();
+
+    expect(syncJobRepository.finish).toHaveBeenCalledWith(
+      expect.any(String),
+      "COMPLETED",
+    );
   });
 
   it("Backfill 실행 중 다시 요청하면 중복 실행이 되지 않아야 한다.", async () => {
-    // Given
-    const neverEndingPromise = new Promise<void>(() => {});
-    const runBackfill = jest.fn().mockReturnValue(neverEndingPromise);
-    const runBackfillService = {
-      runBackfill,
-    } as unknown as RunBackfillService;
+    let release = () => {};
+    logReader.getTransferLogs.mockReturnValue(
+      new Promise((resolve) => (release = () => resolve([]))),
+    );
 
-    jest
-      .spyOn(syncController as any, "createRunBackfillService")
-      .mockReturnValue(runBackfillService);
+    const [first, second] = await Promise.all([
+      controller.backfill(backfillBody),
+      controller.backfill(backfillBody),
+    ]);
+    release();
 
-    const body = {
-      targetWalletAddress: "0x" + "a".repeat(40),
-      startBlock: 1,
-      endBlock: 10,
-      batchSize: 3,
-    };
-
-    // When
-    const firstResult = await syncController.backfill(body);
-    const secondResult = await syncController.backfill(body);
-
-    // Then
-    expect(firstResult).toEqual({
-      ok: true,
-      message: "Backfill started",
-    });
-    expect(secondResult).toEqual({
+    expect(first.ok).toBe(true);
+    expect(second).toEqual({
       ok: false,
       message: "Backfill is already running",
     });
-    expect(runBackfill).toHaveBeenCalledTimes(1);
+    expect(syncJobRepository.create).toHaveBeenCalledTimes(1);
   });
 
-  it("Backfill 실행 중 에러가 발생하면 logger.error를 호출하고 실행 상태를 해제해야 한다.", async () => {
-    // Given
-    const error = new Error("Backfill error");
-    const runBackfill = jest.fn().mockRejectedValue(error);
-    const runBackfillService = {
-      runBackfill,
-    } as unknown as RunBackfillService;
+  it("Backfill이 실패하면 FAILED로 저장하고 다시 실행할 수 있어야 한다.", async () => {
+    logReader.getTransferLogs.mockRejectedValueOnce(new Error("rpc failed"));
 
-    jest
-      .spyOn(syncController as any, "createRunBackfillService")
-      .mockReturnValue(runBackfillService);
+    await controller.backfill(backfillBody);
+    await flush();
 
-    const loggerErrorSpy = jest
-      .spyOn((syncController as any).logger, "error")
-      .mockImplementation();
-
-    // When
-    const result = await syncController.backfill({
-      targetWalletAddress: "0x" + "a".repeat(40),
-      startBlock: 1,
-      endBlock: 10,
-      batchSize: 3,
-    });
-
-    await new Promise(process.nextTick);
-
-    // Then
-    expect(result).toEqual({
-      ok: true,
-      message: "Backfill started",
-    });
-    expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
-    expect(loggerErrorSpy).toHaveBeenCalledWith(
-      "Backfill failed: Backfill error",
-      error.stack,
+    expect(syncJobRepository.finish).toHaveBeenCalledWith(
+      expect.any(String),
+      "FAILED",
+      "rpc failed",
     );
-    expect((syncController as any).lastErrorMessage).toBe("Backfill error");
-    expect((syncController as any).isBackfillRunning).toBe(false);
+    expect((await controller.getStatus()).errorMessage).toBe("rpc failed");
+    expect((await controller.backfill(backfillBody)).ok).toBe(true);
   });
 
-  it("Forwardfill 요청이 들어오면 작업을 비동기로 시작하고 started 응답을 반환해야 한다.", async () => {
-    // Given
-    const runForwardfill = jest.fn().mockResolvedValue(undefined);
-    const stop = jest.fn();
+  it.each([
+    ["아직 없는 블록", { endBlock: 1001 }],
+    ["시작이 더 큰 범위", { startBlock: 110 }],
+    ["잘못된 블록 번호", { startBlock: "abc" }],
+    ["잘못된 지갑 주소", { targetWalletAddress: "hello" }],
+    ["0인 묶음 크기", { batchSize: 0 }],
+  ])("%s 요청은 거절하고 다음 요청은 실행해야 한다.", async (_name, wrong) => {
+    await expect(
+      controller.backfill({ ...backfillBody, ...wrong }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(syncJobRepository.create).not.toHaveBeenCalled();
 
-    const runForwardfillService = {
-      runForwardfill,
-      stop,
-    } as unknown as RunForwardfillService;
+    expect((await controller.backfill(backfillBody)).ok).toBe(true);
+  });
 
-    jest
-      .spyOn(syncController as any, "createRunForwardfillService")
-      .mockReturnValue(runForwardfillService);
+  it("작업을 저장하지 못해도 다음 요청은 실행해야 한다.", async () => {
+    syncJobRepository.create.mockRejectedValueOnce(new Error("db failed"));
 
-    // When
-    const result = await syncController.forwardfill({
-      targetWalletAddress: "0x" + "a".repeat(40),
-      pollingIntervalMs: 3000,
-    });
+    await expect(controller.backfill(backfillBody)).rejects.toThrow(
+      "db failed",
+    );
+    expect((await controller.backfill(backfillBody)).ok).toBe(true);
+  });
 
-    // Then
-    expect(result).toEqual({
-      ok: true,
-      message: "Forwardfill started",
-    });
-    expect(runForwardfill).toHaveBeenCalledTimes(1);
-    expect((syncController as any).activeForwardfillService).toBe(
-      runForwardfillService,
+  it("처음 하는 Forwardfill은 최신 블록부터 시작해야 한다.", async () => {
+    await controller.forwardfill({ targetWalletAddress });
+
+    expect(syncJobRepository.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: JobType.FORWARDFILL,
+        startBlock: 1000n,
+        pollingIntervalMs: 3000,
+      }),
     );
   });
 
-  it("Forwardfill 실행 중 다시 요청하면 중복 실행이 되지 않아야 한다.", async () => {
-    // Given
-    const neverEndingPromise = new Promise<void>(() => {});
+  it("하던 Forwardfill은 이 지갑이 마지막으로 읽은 다음 블록부터 시작해야 한다.", async () => {
+    syncJobRepository.findLastProcessedBlock.mockResolvedValue(900n);
 
-    const runForwardfill = jest.fn().mockReturnValue(neverEndingPromise);
-    const stop = jest.fn();
-
-    const runForwardfillService = {
-      runForwardfill,
-      stop,
-    } as unknown as RunForwardfillService;
-
-    jest
-      .spyOn(syncController as any, "createRunForwardfillService")
-      .mockReturnValue(runForwardfillService);
-
-    const body = {
-      targetWalletAddress: "0x" + "a".repeat(40),
-      pollingIntervalMs: 3000,
-    };
-
-    // When
-    const firstResult = await syncController.forwardfill(body);
-    const secondResult = await syncController.forwardfill(body);
-
-    // Then
-    expect(firstResult).toEqual({
-      ok: true,
-      message: "Forwardfill started",
+    await controller.forwardfill({
+      targetWalletAddress,
+      pollingIntervalMs: 10,
     });
-    expect(secondResult).toEqual({
-      ok: false,
-      message: "Forwardfill is already running",
-    });
-    expect(runForwardfill).toHaveBeenCalledTimes(1);
+
+    expect(syncJobRepository.findLastProcessedBlock).toHaveBeenCalledWith(
+      JobType.FORWARDFILL,
+      targetWalletAddress,
+    );
+    expect(syncJobRepository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ startBlock: 901n }),
+    );
   });
 
-  it("Forwardfill stop 요청이 들어오면 stop을 호출해야 한다.", async () => {
-    // Given
-    const neverEndingPromise = new Promise<void>(() => {});
-
-    const runForwardfill = jest.fn().mockReturnValue(neverEndingPromise);
-    const stop = jest.fn();
-
-    const runForwardfillService = {
-      runForwardfill,
-      stop,
-    } as unknown as RunForwardfillService;
-
-    jest
-      .spyOn(syncController as any, "createRunForwardfillService")
-      .mockReturnValue(runForwardfillService);
-
-    await syncController.forwardfill({
-      targetWalletAddress: "0x" + "a".repeat(40),
-      pollingIntervalMs: 3000,
+  it("Forwardfill을 중지하면 STOPPED로 저장해야 한다.", async () => {
+    await controller.forwardfill({
+      targetWalletAddress,
+      pollingIntervalMs: 1,
     });
 
-    // When
-    const result = await syncController.stopForwardfill();
-
-    // Then
-    expect(result).toEqual({
+    await expect(controller.stopForwardfill()).resolves.toEqual({
       ok: true,
       message: "Forwardfill stop requested",
     });
+    await flush();
 
-    expect(stop).toHaveBeenCalledTimes(1);
+    expect(syncJobRepository.finish).toHaveBeenCalledWith(
+      expect.any(String),
+      "STOPPED",
+    );
   });
 
   it("Forwardfill이 실행 중이 아니면 stop 요청 시 실패 응답을 반환해야 한다.", async () => {
-    // When
-    const result = await syncController.stopForwardfill();
-
-    // Then
-    expect(result).toEqual({
+    await expect(controller.stopForwardfill()).resolves.toEqual({
       ok: false,
       message: "Forwardfill is not running",
     });
   });
 
-  it("status 조회 시 현재 상태와 저장된 데이터 개수를 반환해야 한다.", async () => {
-    // Given
-    checkpointService.getCheckpointByType.mockResolvedValue(null);
-    blockReader.getLatestBlockNumber.mockResolvedValue(100n);
-    transactionRepository.count.mockResolvedValue(2);
-    transferEventRepository.count.mockResolvedValue(3);
+  it("status 조회 시 진행 상황과 저장된 데이터 개수를 반환해야 한다.", async () => {
+    syncJobRepository.findLatest.mockImplementation(async (type) =>
+      type === JobType.BACKFILL
+        ? createSyncJob({ lastProcessedBlock: 129n })
+        : null,
+    );
 
-    // When
-    const result = await syncController.getStatus();
-
-    // Then
-    expect(result).toMatchObject({
-      targetWalletAddress: null,
-      latestBlock: 100,
-
+    await expect(controller.getStatus()).resolves.toMatchObject({
+      latestBlock: 1000,
       backfill: {
         status: "IDLE",
-        startBlock: null,
-        endBlock: null,
-        batchSize: null,
-        lastProcessedBlock: null,
+        startBlock: 100,
+        endBlock: 159,
+        batchSize: 10,
+        lastProcessedBlock: 129,
       },
-
-      forwardfill: {
-        status: "IDLE",
-        pollingIntervalMs: null,
-        lastProcessedBlock: null,
-      },
-
-      savedTransactionCount: 2,
-      savedTransferEventCount: 3,
+      forwardfill: { status: "IDLE", lastProcessedBlock: null },
+      savedTransactionCount: 3,
+      savedTransferEventCount: 2,
       errorMessage: null,
     });
-
-    expect(checkpointService.getCheckpointByType).toHaveBeenCalledWith(
-      CheckpointType.BACKFILL,
-    );
-    expect(checkpointService.getCheckpointByType).toHaveBeenCalledWith(
-      CheckpointType.FORWARDFILL,
-    );
   });
 });

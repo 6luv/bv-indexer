@@ -1,10 +1,8 @@
 import { Module } from "@nestjs/common";
 import { SyncController } from "./sync/entry-point/sync.controller";
-import { CheckpointService } from "./checkpoint/application/checkpoint.service";
 import { Erc20TransferEventDecoder } from "./transfer-indexing/infrastructure/decoder/erc20-transfer-event.decoder";
 import { PostgresTransactionRepository } from "./transfer-indexing/infrastructure/database/postgres-transaction.repository";
 import { PostgresTransferEventRepository } from "./transfer-indexing/infrastructure/database/postgres-transfer-event.repository";
-import { PostgresCheckpointRepository } from "./checkpoint/infrastructure/database/postgres-checkpoint.repository";
 import { TRANSACTION_REPOSITORY } from "./transfer-indexing/domain/repository/transaction.repository";
 import { TRANSFER_EVENT_REPOSITORY } from "./transfer-indexing/domain/repository/transfer-event.repository";
 import { LOG_READER } from "./transfer-indexing/domain/protocol/log-reader.protocol";
@@ -15,6 +13,10 @@ import { BlockchainTransactionReader } from "./transfer-indexing/infrastructure/
 import { BLOCKCHAIN_CLIENT } from "./shared/domain/protocol/blockchain-client.protocol";
 import { ViemBlockchainClient } from "./shared/viem/viem-blockchain-client";
 import { BLOCK_READER } from "./sync/domain/protocol/block-reader.protocol";
+import { SYNC_JOB_REPOSITORY } from "./sync/domain/repository/sync-job.repository";
+import { INDEXED_BLOCK_REPOSITORY } from "./sync/domain/repository/indexed-block.repository";
+import { PostgresSyncJobRepository } from "./sync/infrastructure/database/postgres-sync-job.repository";
+import { PostgresIndexedBlockRepository } from "./sync/infrastructure/database/postgres-indexed-block.repository";
 
 @Module({
   controllers: [SyncController],
@@ -44,14 +46,13 @@ import { BLOCK_READER } from "./sync/domain/protocol/block-reader.protocol";
       provide: TRANSFER_EVENT_REPOSITORY,
       useClass: PostgresTransferEventRepository,
     },
-
-    PostgresCheckpointRepository,
-
     {
-      provide: CheckpointService,
-      useFactory: (checkpointRepository: PostgresCheckpointRepository) =>
-        new CheckpointService(checkpointRepository),
-      inject: [PostgresCheckpointRepository],
+      provide: SYNC_JOB_REPOSITORY,
+      useClass: PostgresSyncJobRepository,
+    },
+    {
+      provide: INDEXED_BLOCK_REPOSITORY,
+      useClass: PostgresIndexedBlockRepository,
     },
   ],
 })

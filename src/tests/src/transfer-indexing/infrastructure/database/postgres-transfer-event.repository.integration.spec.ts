@@ -43,7 +43,7 @@ describe("PostgresTransferEventRepository", () => {
         hash: transaction.getHash(),
         fromAddress: transaction.getFrom(),
         toAddress: transaction.getTo(),
-        value: transaction.getValue(),
+        value: transaction.getValue().toString(),
         blockHash: transaction.getBlockHash(),
         blockNumber: transaction.getBlockNumber(),
         blockTimestamp: transaction.getBlockTimestamp(),

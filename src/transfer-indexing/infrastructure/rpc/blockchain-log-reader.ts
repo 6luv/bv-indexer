@@ -13,14 +13,15 @@ export class BlockchainLogReader implements LogReader {
     private readonly blockchainClient: BlockchainClient,
   ) {}
 
-  async getLogsByBlockNumber(blockNumber: bigint): Promise<Log[]> {
-    return this.blockchainClient.getLogsByBlockNumber(blockNumber);
-  }
-
-  async getLogsInBlockRange(
+  async getTransferLogs(
     fromBlock: bigint,
     toBlock: bigint,
+    walletAddress: string,
   ): Promise<Log[]> {
-    return this.blockchainClient.getLogsInBlockRange(fromBlock, toBlock);
+    return this.blockchainClient.getTransferLogs(
+      fromBlock,
+      toBlock,
+      walletAddress,
+    );
   }
 }

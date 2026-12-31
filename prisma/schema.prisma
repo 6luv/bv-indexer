@@ -7,24 +7,53 @@ datasource db {
   provider = "postgresql"
 }
 
-enum CheckpointType {
+enum JobType {
   BACKFILL
   FORWARDFILL
 }
 
-model Checkpoint {
-  type               CheckpointType @id
-  lastProcessedBlock BigInt
-  updatedAt          DateTime
+enum JobStatus {
+  RUNNING
+  RETRYING
+  STOPPED
+  COMPLETED
+  FAILED
+}
 
-  @@map("checkpoint")
+// 같은 지갑의 같은 작업은 하나만 실행된다. (마이그레이션의 sync_jobs_one_active_key)
+model SyncJob {
+  id                 String    @id @default(uuid()) @db.Uuid
+  type               JobType
+  status             JobStatus
+  walletAddress      String    @map("wallet_address") @db.VarChar(42)
+  startBlock         BigInt    @map("start_block")
+  endBlock           BigInt?   @map("end_block")
+  batchSize          Int?      @map("batch_size")
+  pollingIntervalMs  Int?      @map("polling_interval_ms")
+  lastProcessedBlock BigInt?   @map("last_processed_block")
+  lastError          String?   @map("last_error")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  @@index([type, createdAt])
+  @@map("sync_jobs")
+}
+
+// 지갑별로 읽은 블록 구간. 이어지는 구간은 하나로 합쳐서 저장한다.
+model IndexedRange {
+  walletAddress String @map("wallet_address") @db.VarChar(42)
+  fromBlock     BigInt @map("from_block")
+  toBlock       BigInt @map("to_block")
+
+  @@id([walletAddress, fromBlock])
+  @@map("indexed_ranges")
 }
 
 model Transaction {
   hash           String   @id @db.VarChar(66)
   fromAddress    String   @map("from_address") @db.VarChar(42)
   toAddress      String?  @map("to_address") @db.VarChar(42)
-  value          BigInt
+  value          Decimal  @db.Decimal(78, 0)
   blockNumber    BigInt   @map("block_number")
   blockHash      String   @map("block_hash") @db.VarChar(66)
   blockTimestamp BigInt   @map("block_timestamp")
@@ -41,7 +70,7 @@ model TransferEvent {
   tokenAddress    String   @map("token_address") @db.VarChar(42)
   fromAddress     String   @map("from_address") @db.VarChar(42)
   toAddress       String   @map("to_address") @db.VarChar(42)
-  value           BigInt
+  value           Decimal  @db.Decimal(78, 0)
   blockNumber     BigInt   @map("block_number")
   blockTimestamp  BigInt   @map("block_timestamp")
   transactionHash String   @map("transaction_hash") @db.VarChar(66)

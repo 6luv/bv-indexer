@@ -1,4 +1,4 @@
-export enum CheckpointType {
+export enum JobType {
   BACKFILL = "BACKFILL",
   FORWARDFILL = "FORWARDFILL",
 }

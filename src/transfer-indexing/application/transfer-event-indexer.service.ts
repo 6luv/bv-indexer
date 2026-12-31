@@ -2,14 +2,12 @@ import { Injectable } from "@nestjs/common";
 import { TransferEventDecoder } from "../domain/protocol/decoder/transfer-event.decoder";
 import { TransactionReader } from "../domain/protocol/transaction-reader.protocol";
 import { Log } from "../domain/model/log";
+import { Transaction } from "../domain/model/transaction";
 import { TransferEvent } from "../domain/model/transfer-event";
-import { TransferEventSaveService } from "./transfer-event-save.service";
 
-type IndexedTransferResult = {
-  logCount: number;
-  decodedTransferEventCount: number;
-  indexedTransferEventCount: number;
-  transactionCount: number;
+export type CollectedTransfers = {
+  transactions: Transaction[];
+  transferEvents: TransferEvent[];
 };
 
 @Injectable()
@@ -17,30 +15,18 @@ export class TransferEventIndexerService {
   constructor(
     private readonly transferEventDecoder: TransferEventDecoder,
     private readonly transactionReader: TransactionReader,
-    private readonly transferEventSaveService: TransferEventSaveService,
     private readonly targetWalletAddress: string,
   ) {}
 
-  // 로그 목록을 Transfer 이벤트로 인덱싱한다.
-  async indexFromLogs(logs: Log[]): Promise<IndexedTransferResult> {
-    const transferEvents = await this.decodeTransferEvents(logs);
-    const indexedTransferEvents = this.filterByTargetWallet(transferEvents);
-    const txHashes = this.getUniqueTransactionHashes(indexedTransferEvents);
-
-    const transactions =
-      await this.transactionReader.getTransactionsByHashes(txHashes);
-
-    await this.transferEventSaveService.saveNewTransactions(transactions);
-    await this.transferEventSaveService.saveNewTransferEvents(
-      indexedTransferEvents,
+  // 로그 목록에서 대상 지갑의 Transfer 이벤트와 트랜잭션을 모은다.
+  async collectFromLogs(logs: Log[]): Promise<CollectedTransfers> {
+    const decodedEvents = await this.decodeTransferEvents(logs);
+    const transferEvents = this.filterByTargetWallet(decodedEvents);
+    const transactions = await this.transactionReader.getTransactionsByHashes(
+      this.getUniqueTransactionHashes(transferEvents),
     );
 
-    return {
-      logCount: logs.length,
-      decodedTransferEventCount: transferEvents.length,
-      indexedTransferEventCount: indexedTransferEvents.length,
-      transactionCount: transactions.length,
-    };
+    return { transactions, transferEvents };
   }
 
   // 로그 목록을 TransferEvent 도메인 객체 목록으로 변환한다.
