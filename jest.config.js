@@ -1,6 +1,7 @@
 const { createDefaultPreset } = require("ts-jest");
 
-const tsJestTransformCfg = createDefaultPreset().transform;
+// 타입 검사는 npm run typecheck가 한다. 테스트마다 다시 검사하면 느려서 변환만 한다.
+const tsJestTransformCfg = createDefaultPreset({ transpilation: true }).transform;
 
 /** @type {import("jest").Config} **/
 module.exports = {
