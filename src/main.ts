@@ -11,7 +11,11 @@ async function bootstrap() {
     allowedHeaders: ["Content-Type", "Authorization"],
   });
 
-  await app.listen(3001);
+  // 공개 여부를 정하기 전까지는 내 컴퓨터에서만 접속할 수 있게 한다.
+  const host = process.env.HOST || "127.0.0.1";
+  const port = Number(process.env.PORT || 3001);
+
+  await app.listen(port, host);
 }
 
 bootstrap();

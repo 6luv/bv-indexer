@@ -68,6 +68,56 @@ BV Indexer는 특정 EVM 지갑 주소를 기준으로 블록체인 데이터를
 
 ---
 
+## 실행 방법
+
+Node.js 22.12 이상과 PostgreSQL이 필요합니다. PostgreSQL이 없다면 Docker로 띄울 수 있습니다.
+
+### 1. 설치
+
+```shell
+npm install
+cp .env.example .env
+```
+
+`.env`에 Infura API 키를 넣습니다.
+
+| 이름 | 설명 |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL 주소 |
+| `INFURA_API_KEY` | Sepolia RPC를 호출할 Infura API 키 |
+| `RPC_URL` | Infura 대신 쓸 RPC 주소 (선택) |
+| `HOST`, `PORT` | 서버 주소. 기본값은 `127.0.0.1:3001` |
+
+### 2. DB 준비
+
+```shell
+docker compose up -d db
+npx prisma migrate deploy
+```
+
+### 3. 서버 실행
+
+```shell
+npm run dev
+curl http://127.0.0.1:3001/api/indexer/status
+```
+
+### 4. 테스트
+
+```shell
+npm test
+```
+
+통합 테스트는 DB의 내용을 지우므로 이름이 `_test`로 끝나는 DB에서만 실행됩니다.
+
+```shell
+cp .env.test.example .env.test
+docker compose up -d db-test
+npm run test:integration
+```
+
+---
+
 ## 프로젝트 구조
 
 ```text

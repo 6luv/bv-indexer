@@ -23,4 +23,5 @@ Temporary Items
 
 node_modules/
 .env
+.env.test
 src/generated/prisma
