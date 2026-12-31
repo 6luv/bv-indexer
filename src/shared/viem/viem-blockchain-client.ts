@@ -5,12 +5,15 @@ import {
   BaseError,
   createPublicClient,
   decodeAbiParameters,
+  decodeFunctionResult,
+  encodeFunctionData,
   getAddress,
   Hash,
   Hex,
   hexToString,
   http,
   Log as ViemLog,
+  multicall3Abi,
   parseAbiItem,
   RpcRequestError,
   size,
@@ -87,6 +90,30 @@ function decodeText(data: Hex, maxLength: number): string | null {
 function decodeDecimals(data: Hex): number | null {
   const [decimals] = decodeAbiParameters([{ type: "uint256" }], data);
   return decimals <= 255n ? Number(decimals) : null;
+}
+
+const TOKEN_FIELDS = [
+  {
+    selector: toFunctionSelector("name()"),
+    decode: (data: Hex) => decodeText(data, MAX_NAME_LENGTH),
+  },
+  {
+    selector: toFunctionSelector("symbol()"),
+    decode: (data: Hex) => decodeText(data, MAX_SYMBOL_LENGTH),
+  },
+  {
+    selector: toFunctionSelector("decimals()"),
+    decode: decodeDecimals,
+  },
+] as const;
+
+// 컨트랙트가 아니거나 형식에 맞지 않는 값이면 null이다.
+function decodeOrNull<T>(decode: (data: Hex) => T, data: Hex): T | null {
+  try {
+    return decode(data);
+  } catch {
+    return null;
+  }
 }
 
 @Injectable()
@@ -320,44 +347,82 @@ export class ViemBlockchainClient implements BlockchainClient {
     });
   }
 
-  async getTokenMetadata(tokenAddress: string): Promise<TokenMetadata> {
-    const [name, symbol, decimals] = await Promise.all([
-      this.readToken(tokenAddress, "name()", (data) =>
-        decodeText(data, MAX_NAME_LENGTH),
-      ),
-      this.readToken(tokenAddress, "symbol()", (data) =>
-        decodeText(data, MAX_SYMBOL_LENGTH),
-      ),
-      this.readToken(tokenAddress, "decimals()", decodeDecimals),
-    ]);
-    return { name, symbol, decimals };
+  // Multicall3 컨트랙트로 여러 토큰의 값을 요청 한 번에 읽는다.
+  // 한 토큰이 가스를 다 쓰면 다른 토큰의 값도 비므로, 값이 하나라도 없는 토큰은 결과에서 뺀다.
+  async getTokenMetadataBatch(
+    tokenAddresses: string[],
+  ): Promise<Map<string, TokenMetadata>> {
+    const response = await this.callContract(
+      sepolia.contracts.multicall3.address,
+      encodeFunctionData({
+        abi: multicall3Abi,
+        functionName: "aggregate3",
+        args: [
+          tokenAddresses.flatMap((address) =>
+            TOKEN_FIELDS.map(({ selector }) => ({
+              target: address as Address,
+              allowFailure: true,
+              callData: selector,
+            })),
+          ),
+        ],
+      }),
+    );
+    const results = decodeFunctionResult({
+      abi: multicall3Abi,
+      functionName: "aggregate3",
+      data: response,
+    });
+
+    const tokens = new Map<string, TokenMetadata>();
+    tokenAddresses.forEach((address, tokenIndex) => {
+      const [name, symbol, decimals] = TOKEN_FIELDS.map(
+        ({ decode }, fieldIndex) => {
+          const result =
+            results[tokenIndex * TOKEN_FIELDS.length + fieldIndex];
+          return result?.success
+            ? decodeOrNull<string | number | null>(decode, result.returnData)
+            : null;
+        },
+      ) as [string | null, string | null, number | null];
+
+      if (name !== null && symbol !== null && decimals !== null) {
+        tokens.set(address, { name, symbol, decimals });
+      }
+    });
+    return tokens;
   }
 
-  // viem의 call은 컨트랙트가 정한 주소로 요청을 보낼 수 있어서(CCIP-Read) eth_call을 직접 쓴다.
+  async getTokenMetadata(tokenAddress: string): Promise<TokenMetadata> {
+    const [name, symbol, decimals] = TOKEN_FIELDS;
+    const values = await Promise.all([
+      this.readToken(tokenAddress, name.selector, name.decode),
+      this.readToken(tokenAddress, symbol.selector, symbol.decode),
+      this.readToken(tokenAddress, decimals.selector, decimals.decode),
+    ]);
+    return { name: values[0], symbol: values[1], decimals: values[2] };
+  }
+
   private async readToken<T>(
     tokenAddress: string,
-    signature: string,
+    selector: Hex,
     decode: (data: Hex) => T,
   ): Promise<T | null> {
     let data: Hex;
     try {
-      data = await this.tokenClient.request({
-        method: "eth_call",
-        params: [
-          { to: tokenAddress as Address, data: toFunctionSelector(signature) },
-          "latest",
-        ],
-      });
+      data = await this.callContract(tokenAddress as Address, selector);
     } catch (error) {
       if (isContractError(error)) return null;
       throw error;
     }
+    return decodeOrNull(decode, data);
+  }
 
-    try {
-      return decode(data);
-    } catch {
-      // 컨트랙트가 아니거나 형식에 맞지 않는 값이다.
-      return null;
-    }
+  // viem의 call은 컨트랙트가 정한 주소로 요청을 보낼 수 있어서(CCIP-Read) eth_call을 직접 쓴다.
+  private callContract(to: Address, data: Hex): Promise<Hex> {
+    return this.tokenClient.request({
+      method: "eth_call",
+      params: [{ to, data }, "latest"],
+    });
   }
 }

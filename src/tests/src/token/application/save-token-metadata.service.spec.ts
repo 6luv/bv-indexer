@@ -10,7 +10,10 @@ describe("SaveTokenMetadataService", () => {
   let transferred: string[];
   let saved: Token[];
   let repository: { findMissingAddresses: jest.Mock; save: jest.Mock };
-  let reader: { getTokenMetadata: jest.Mock };
+  let reader: {
+    getTokenMetadata: jest.Mock;
+    getTokenMetadataBatch: jest.Mock;
+  };
   let service: SaveTokenMetadataService;
   let logWarn: jest.SpyInstance;
 
@@ -28,14 +31,18 @@ describe("SaveTokenMetadataService", () => {
       ),
       save: jest.fn(async (token: Token) => void saved.push(token)),
     };
-    reader = { getTokenMetadata: jest.fn().mockResolvedValue(METADATA) };
+    // 따로 정하지 않으면 한꺼번에 읽은 토큰이 없어서 하나씩 읽는다.
+    reader = {
+      getTokenMetadata: jest.fn().mockResolvedValue(METADATA),
+      getTokenMetadataBatch: jest.fn().mockResolvedValue(new Map()),
+    };
     service = new SaveTokenMetadataService(repository, reader);
   });
 
   afterEach(() => jest.restoreAllMocks());
 
   it("한 번에 읽는 수보다 많아도 모두 저장해야 한다.", async () => {
-    transferred = addresses(25);
+    transferred = addresses(120);
 
     await service.saveMissing();
 
@@ -45,8 +52,8 @@ describe("SaveTokenMetadataService", () => {
   });
 
   it("앞쪽 토큰이 많이 실패해도 나머지를 저장하고 끝나야 한다.", async () => {
-    transferred = addresses(40);
-    const failing = transferred.slice(0, 25);
+    transferred = addresses(140);
+    const failing = transferred.slice(0, 75);
     reader.getTokenMetadata.mockImplementation(async (address: string) => {
       if (failing.includes(address)) throw new Error("rpc down");
       return METADATA;
@@ -54,8 +61,49 @@ describe("SaveTokenMetadataService", () => {
 
     await service.saveMissing();
 
-    expect(saved.map(({ address }) => address)).toEqual(transferred.slice(25));
-    expect(reader.getTokenMetadata).toHaveBeenCalledTimes(40);
+    expect(saved.map(({ address }) => address)).toEqual(transferred.slice(75));
+    expect(reader.getTokenMetadata).toHaveBeenCalledTimes(140);
+  });
+
+  it("한꺼번에 읽은 토큰은 다시 읽지 않고 빠진 토큰만 하나씩 읽어야 한다.", async () => {
+    transferred = addresses(120);
+    const leftOut = ["0x3", "0x70"];
+    reader.getTokenMetadataBatch.mockImplementation(
+      async (items: string[]) =>
+        new Map(
+          items
+            .filter((address) => !leftOut.includes(address))
+            .map((address) => [address, METADATA]),
+        ),
+    );
+
+    await service.saveMissing();
+
+    expect(saved).toHaveLength(120);
+    expect(reader.getTokenMetadataBatch).toHaveBeenCalledTimes(3);
+    expect(reader.getTokenMetadata.mock.calls.flat()).toEqual(leftOut);
+  });
+
+  it("한꺼번에 읽지 못하면 하나씩 읽어야 한다.", async () => {
+    transferred = addresses(3);
+    reader.getTokenMetadataBatch.mockRejectedValue(new Error("out of gas"));
+
+    await service.saveMissing();
+
+    expect(saved).toHaveLength(3);
+    expect(logWarn).toHaveBeenCalledTimes(1);
+  });
+
+  it("한꺼번에 읽는 요청에 답이 없어도 바로 종료해야 한다.", async () => {
+    transferred = addresses(3);
+    reader.getTokenMetadataBatch.mockReturnValue(new Promise(() => undefined));
+    void service.saveMissing();
+    await new Promise(setImmediate);
+
+    await service.onApplicationShutdown();
+
+    expect(reader.getTokenMetadata).not.toHaveBeenCalled();
+    expect(saved).toEqual([]);
   });
 
   it("실패한 토큰은 다음 실행에서 다시 읽어야 한다.", async () => {

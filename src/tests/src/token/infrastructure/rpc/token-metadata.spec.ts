@@ -136,6 +136,48 @@ describe("토큰 정보 조회", () => {
     fetchSpy.mockRestore();
   });
 
+  describe("한꺼번에 읽기", () => {
+    const address = (i: number) => "0x" + i.toString(16).padStart(40, "0");
+
+    it("토큰 50개를 요청 한 번으로 읽어야 한다.", async () => {
+      const addresses = Array.from({ length: 50 }, (_, i) => address(i + 1));
+      addresses.forEach((item, i) => {
+        rpc.tokens[item] = { name: `Token ${i}`, symbol: `T${i}`, decimals: i };
+      });
+
+      const batch = await reader.getTokenMetadataBatch(addresses);
+
+      expect(rpc.callCount).toBe(1);
+      expect([...batch.keys()]).toEqual(addresses);
+      expect(batch.get(address(50))).toEqual({
+        name: "Token 49",
+        symbol: "T49",
+        decimals: 49,
+      });
+    });
+
+    it("값이 하나라도 없는 토큰만 결과에서 빠져야 한다.", async () => {
+      rpc.tokens[address(1)] = { name: "A", symbol: "A", decimals: 0 };
+      rpc.tokens[address(2)] = { name: "B", symbol: "B" };
+      rpc.tokens[address(4)] = { name: "", symbol: "D", decimals: 18 };
+
+      const batch = await reader.getTokenMetadataBatch(
+        [1, 2, 3, 4].map(address),
+      );
+
+      expect([...batch.keys()]).toEqual([address(1)]);
+    });
+
+    it.each([
+      ["RPC 오류", { error: { code: -32000, message: "out of gas" } }],
+      ["빈 응답", { result: "0x" }],
+    ])("%s이면 에러가 발생해야 한다.", async (_, response) => {
+      rpc.callResponse = response;
+
+      await expect(reader.getTokenMetadataBatch([TOKEN])).rejects.toThrow();
+    });
+  });
+
   describe("이름 정리", () => {
     it.each([
       ["NUL과 줄바꿈", "A\u0000B\nC", "ABC"],

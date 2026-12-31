@@ -24,5 +24,8 @@ export interface BlockchainClient {
     toBlock: bigint,
   ): Promise<Transaction[]>;
   getTransactionsByHashes(txHashes: string[]): Promise<Transaction[]>;
+  getTokenMetadataBatch(
+    tokenAddresses: string[],
+  ): Promise<Map<string, TokenMetadata>>;
   getTokenMetadata(tokenAddress: string): Promise<TokenMetadata>;
 }

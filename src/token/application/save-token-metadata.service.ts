@@ -5,6 +5,7 @@ import {
   OnApplicationShutdown,
 } from "@nestjs/common";
 import { redactSecrets } from "@/shared/error/public-error";
+import { TokenMetadata } from "../domain/model/token";
 import {
   TOKEN_METADATA_READER,
   TokenMetadataReader,
@@ -14,7 +15,7 @@ import {
   TokenRepository,
 } from "../domain/repository/token.repository";
 
-const CHUNK_SIZE = 10;
+const CHUNK_SIZE = 50;
 
 // 전송 기록에 나온 토큰의 이름과 소수 자릿수를 채운다.
 // 인덱싱에 영향을 주지 않도록 오류는 로그만 남기고, 못 읽은 토큰은 다음 실행에서 다시 읽는다.
@@ -80,12 +81,14 @@ export class SaveTokenMetadataService implements OnApplicationShutdown {
       const addresses = missing.filter((address) => !failed.has(address));
       if (addresses.length === 0) return;
 
-      // 인덱싱이 쓸 RPC 요청 한도를 남겨 두려고 하나씩 읽는다.
+      const batch = await this.readBatch(addresses, stopped);
+
+      // 한꺼번에 읽지 못한 토큰은 하나씩 다시 읽는다.
       for (const address of addresses) {
         if (this.isShuttingDown) return;
 
         try {
-          await this.saveOne(address, stopped);
+          await this.saveOne(address, batch.get(address), stopped);
         } catch (error) {
           failed.add(address);
           this.logError(`Token ${address} could not be saved`, error);
@@ -94,14 +97,33 @@ export class SaveTokenMetadataService implements OnApplicationShutdown {
     }
   }
 
+  private async readBatch(
+    addresses: string[],
+    stopped: Promise<null>,
+  ): Promise<Map<string, TokenMetadata>> {
+    try {
+      const batch = await Promise.race([
+        this.tokenMetadataReader.getTokenMetadataBatch(addresses),
+        stopped,
+      ]);
+      return batch ?? new Map();
+    } catch (error) {
+      this.logError("Tokens could not be read together", error);
+      return new Map();
+    }
+  }
+
   private async saveOne(
     address: string,
+    metadataInBatch: TokenMetadata | undefined,
     stopped: Promise<null>,
   ): Promise<void> {
-    const metadata = await Promise.race([
-      this.tokenMetadataReader.getTokenMetadata(address),
-      stopped,
-    ]);
+    const metadata =
+      metadataInBatch ??
+      (await Promise.race([
+        this.tokenMetadataReader.getTokenMetadata(address),
+        stopped,
+      ]));
     if (metadata === null || this.isShuttingDown) return;
 
     await this.tokenRepository.save({ address, ...metadata });

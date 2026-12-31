@@ -13,6 +13,12 @@ export class BlockchainTokenMetadataReader implements TokenMetadataReader {
     private readonly blockchainClient: BlockchainClient,
   ) {}
 
+  async getTokenMetadataBatch(
+    tokenAddresses: string[],
+  ): Promise<Map<string, TokenMetadata>> {
+    return this.blockchainClient.getTokenMetadataBatch(tokenAddresses);
+  }
+
   async getTokenMetadata(tokenAddress: string): Promise<TokenMetadata> {
     return this.blockchainClient.getTokenMetadata(tokenAddress);
   }

@@ -1,6 +1,14 @@
 import { createServer, Server } from "node:http";
 import { AddressInfo } from "node:net";
-import { encodeAbiParameters, toFunctionSelector } from "viem";
+import {
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeFunctionResult,
+  Hex,
+  multicall3Abi,
+  toFunctionSelector,
+} from "viem";
+import { sepolia } from "viem/chains";
 
 const TRANSFER_TOPIC =
   "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
@@ -13,6 +21,8 @@ type Transfer = {
   value: bigint;
   // 재구성 뒤 같은 트랜잭션이 다른 블록에 들어가는 상황을 만들 때 쓴다.
   tx?: number;
+  // 비워 두면 TOKEN의 전송이다.
+  token?: string;
 };
 type FakeToken = { name?: string; symbol?: string; decimals?: number };
 type RpcRequest = { id: number; method: string; params: any[] };
@@ -36,6 +46,8 @@ export class FakeRpc {
     | { result: string }
     | { error: { code: number; message: string } }
     | null = null;
+  // 받은 eth_call 요청 수
+  callCount = 0;
   // 실제로 로그를 돌려준 블록 범위
   readRanges: [number, number][] = [];
 
@@ -78,6 +90,7 @@ export class FakeRpc {
     this.omitBlockTimestamp = false;
     this.tokens = {};
     this.callResponse = null;
+    this.callCount = 0;
     this.readRanges = [];
   }
 
@@ -117,10 +130,14 @@ export class FakeRpc {
         return ok(hex(this.latestBlock));
 
       case "eth_call": {
+        this.callCount += 1;
         if (this.callResponse) {
           return { jsonrpc: "2.0", id, ...this.callResponse };
         }
         const { to, data } = params[0];
+        if (to === sepolia.contracts.multicall3.address) {
+          return ok(this.callMany(data));
+        }
         const result = this.callToken(this.tokens[to.toLowerCase()], data);
         return result ? ok(result) : fail(3, "execution reverted");
       }
@@ -197,6 +214,24 @@ export class FakeRpc {
     }
   }
 
+  private callMany(data: Hex): Hex {
+    const call = decodeFunctionData({ abi: multicall3Abi, data });
+    if (call.functionName !== "aggregate3") {
+      throw new Error(`Unexpected call: ${call.functionName}`);
+    }
+    return encodeFunctionResult({
+      abi: multicall3Abi,
+      functionName: "aggregate3",
+      result: call.args[0].map(({ target, callData }) => {
+        const result = this.callToken(
+          this.tokens[target.toLowerCase()],
+          callData,
+        );
+        return { success: result !== null, returnData: result ?? "0x" };
+      }),
+    });
+  }
+
   private callToken(token: FakeToken | undefined, selector: string) {
     const text = (value?: string) =>
       value === undefined
@@ -225,8 +260,8 @@ export class FakeRpc {
         hash: this.txHash(transfer, index),
       }))
       .filter(({ block }) => from <= block && block <= to)
-      .map(({ block, from, to, value, index, hash }) => ({
-        address: TOKEN,
+      .map(({ block, from, to, value, token, index, hash }) => ({
+        address: token ?? TOKEN,
         topics: [TRANSFER_TOPIC, word(from), word(to)],
         data: word(hex(value)),
         blockNumber: hex(block),
