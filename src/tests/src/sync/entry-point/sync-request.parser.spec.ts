@@ -55,6 +55,11 @@ describe("요청 값 검사", () => {
       "targetWalletAddress must be a valid address",
     ],
     [
+      () => parseWalletAddress("x", "token"),
+      "token",
+      "token must be a valid address",
+    ],
+    [
       () => parseBlockNumber("x", "startBlock"),
       "startBlock",
       "startBlock must be a block number",

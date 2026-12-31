@@ -14,12 +14,12 @@ export function rejectRequest(field: string, message: string): never {
 const toText = (value: unknown) =>
   typeof value === "string" || typeof value === "number" ? String(value) : "";
 
-export function parseWalletAddress(value: unknown): string {
+export function parseWalletAddress(
+  value: unknown,
+  name = "targetWalletAddress",
+): string {
   if (typeof value !== "string" || !isAddress(value, { strict: false })) {
-    rejectRequest(
-      "targetWalletAddress",
-      "targetWalletAddress must be a valid address",
-    );
+    rejectRequest(name, `${name} must be a valid address`);
   }
   return value.toLowerCase();
 }

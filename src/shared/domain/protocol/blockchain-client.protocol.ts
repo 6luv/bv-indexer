@@ -1,4 +1,5 @@
 import { BlockHeader } from "@/sync/domain/model/block-header";
+import { TokenMetadata } from "@/token/domain/model/token";
 import { Log } from "@/transfer-indexing/domain/model/log";
 import { Transaction } from "@/transfer-indexing/domain/model/transaction";
 
@@ -23,4 +24,5 @@ export interface BlockchainClient {
     toBlock: bigint,
   ): Promise<Transaction[]>;
   getTransactionsByHashes(txHashes: string[]): Promise<Transaction[]>;
+  getTokenMetadata(tokenAddress: string): Promise<TokenMetadata>;
 }

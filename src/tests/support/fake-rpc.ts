@@ -1,9 +1,10 @@
 import { createServer, Server } from "node:http";
 import { AddressInfo } from "node:net";
+import { encodeAbiParameters, toFunctionSelector } from "viem";
 
 const TRANSFER_TOPIC =
   "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
-const TOKEN = "0x" + "c".repeat(40);
+export const TOKEN = "0x" + "c".repeat(40);
 
 type Transfer = {
   block: number;
@@ -13,6 +14,7 @@ type Transfer = {
   // 재구성 뒤 같은 트랜잭션이 다른 블록에 들어가는 상황을 만들 때 쓴다.
   tx?: number;
 };
+type FakeToken = { name?: string; symbol?: string; decimals?: number };
 type RpcRequest = { id: number; method: string; params: any[] };
 
 const hex = (value: number | bigint) => "0x" + value.toString(16);
@@ -27,6 +29,13 @@ export class FakeRpc {
   maxBlockRange = Infinity;
   failingBlock: number | null = null;
   omitBlockTimestamp = false;
+  // 소문자 토큰 주소별 정보. 없는 토큰이나 값은 실행이 거절된다.
+  tokens: Record<string, FakeToken> = {};
+  // 정해 두면 모든 eth_call에 이대로 답한다.
+  callResponse:
+    | { result: string }
+    | { error: { code: number; message: string } }
+    | null = null;
   // 실제로 로그를 돌려준 블록 범위
   readRanges: [number, number][] = [];
 
@@ -67,6 +76,8 @@ export class FakeRpc {
     this.maxBlockRange = Infinity;
     this.failingBlock = null;
     this.omitBlockTimestamp = false;
+    this.tokens = {};
+    this.callResponse = null;
     this.readRanges = [];
   }
 
@@ -104,6 +115,15 @@ export class FakeRpc {
     switch (method) {
       case "eth_blockNumber":
         return ok(hex(this.latestBlock));
+
+      case "eth_call": {
+        if (this.callResponse) {
+          return { jsonrpc: "2.0", id, ...this.callResponse };
+        }
+        const { to, data } = params[0];
+        const result = this.callToken(this.tokens[to.toLowerCase()], data);
+        return result ? ok(result) : fail(3, "execution reverted");
+      }
 
       case "eth_getLogs": {
         const { fromBlock, toBlock, blockHash, topics } = params[0];
@@ -174,6 +194,26 @@ export class FakeRpc {
 
       default:
         return fail(-32601, `unsupported method ${method}`);
+    }
+  }
+
+  private callToken(token: FakeToken | undefined, selector: string) {
+    const text = (value?: string) =>
+      value === undefined
+        ? null
+        : encodeAbiParameters([{ type: "string" }], [value]);
+
+    switch (selector) {
+      case toFunctionSelector("name()"):
+        return text(token?.name);
+      case toFunctionSelector("symbol()"):
+        return text(token?.symbol);
+      case toFunctionSelector("decimals()"):
+        return token?.decimals === undefined
+          ? null
+          : encodeAbiParameters([{ type: "uint256" }], [BigInt(token.decimals)]);
+      default:
+        return null;
     }
   }
 

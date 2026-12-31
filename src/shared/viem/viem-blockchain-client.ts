@@ -4,14 +4,21 @@ import {
   Address,
   BaseError,
   createPublicClient,
+  decodeAbiParameters,
   getAddress,
   Hash,
+  Hex,
+  hexToString,
   http,
   Log as ViemLog,
   parseAbiItem,
+  RpcRequestError,
+  size,
+  toFunctionSelector,
 } from "viem";
 import { sepolia } from "viem/chains";
 import { BlockHeader } from "@/sync/domain/model/block-header";
+import { TokenMetadata } from "@/token/domain/model/token";
 import { Log } from "@/transfer-indexing/domain/model/log";
 import { Transaction } from "@/transfer-indexing/domain/model/transaction";
 import { BlockchainClient } from "../domain/protocol/blockchain-client.protocol";
@@ -42,6 +49,46 @@ function matchesRpcError(error: unknown, pattern: RegExp): boolean {
   return pattern.test(error.details ?? "");
 }
 
+// 노드마다 오류 코드가 달라서 문구로도 확인한다.
+const REVERT_CODE = 3;
+const REVERT_ERROR =
+  /revert|out of gas|gas required exceeds|invalid opcode|invalid jump|stack underflow|stack limit reached|VM execution error/i;
+
+// 컨트랙트가 실행을 거절한 오류인지 확인한다. 연결 오류나 요청 한도 초과는 아니다.
+function isContractError(error: unknown): boolean {
+  if (!(error instanceof BaseError)) return false;
+  const rpcError = error.walk((cause) => cause instanceof RpcRequestError);
+  return (
+    rpcError instanceof RpcRequestError &&
+    (rpcError.code === REVERT_CODE || REVERT_ERROR.test(rpcError.details))
+  );
+}
+
+const MAX_NAME_LENGTH = 100;
+const MAX_SYMBOL_LENGTH = 30;
+// 제어 문자, 글자 방향을 바꾸는 문자처럼 화면을 속일 수 있는 보이지 않는 문자
+const INVISIBLE_CHARACTERS = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]/gu;
+
+// 토큰 이름은 누구나 마음대로 정할 수 있어서 정리한 뒤에 쓴다.
+function cleanText(text: string, maxLength: number): string | null {
+  const characters = [...text.replace(INVISIBLE_CHARACTERS, "").trim()];
+  return characters.slice(0, maxLength).join("").trim() || null;
+}
+
+function decodeText(data: Hex, maxLength: number): string | null {
+  // 오래된 토큰은 string 대신 bytes32로 돌려준다.
+  const text =
+    size(data) === 32
+      ? hexToString(data, { size: 32 })
+      : decodeAbiParameters([{ type: "string" }], data)[0];
+  return cleanText(text, maxLength);
+}
+
+function decodeDecimals(data: Hex): number | null {
+  const [decimals] = decodeAbiParameters([{ type: "uint256" }], data);
+  return decimals <= 255n ? Number(decimals) : null;
+}
+
 @Injectable()
 export class ViemBlockchainClient implements BlockchainClient {
   private maxBlockRange: bigint | null = null;
@@ -54,6 +101,12 @@ export class ViemBlockchainClient implements BlockchainClient {
         wait: 10,
       },
     }),
+  });
+
+  // 토큰 컨트랙트가 느리게 답해도 인덱싱 요청이 같은 묶음에서 기다리지 않게 따로 보낸다.
+  private readonly tokenClient = createPublicClient({
+    chain: sepolia,
+    transport: http(getRpcUrl()),
   });
 
   async getLatestBlockNumber(): Promise<bigint> {
@@ -265,5 +318,46 @@ export class ViemBlockchainClient implements BlockchainClient {
         Number(block.timestamp),
       );
     });
+  }
+
+  async getTokenMetadata(tokenAddress: string): Promise<TokenMetadata> {
+    const [name, symbol, decimals] = await Promise.all([
+      this.readToken(tokenAddress, "name()", (data) =>
+        decodeText(data, MAX_NAME_LENGTH),
+      ),
+      this.readToken(tokenAddress, "symbol()", (data) =>
+        decodeText(data, MAX_SYMBOL_LENGTH),
+      ),
+      this.readToken(tokenAddress, "decimals()", decodeDecimals),
+    ]);
+    return { name, symbol, decimals };
+  }
+
+  // viem의 call은 컨트랙트가 정한 주소로 요청을 보낼 수 있어서(CCIP-Read) eth_call을 직접 쓴다.
+  private async readToken<T>(
+    tokenAddress: string,
+    signature: string,
+    decode: (data: Hex) => T,
+  ): Promise<T | null> {
+    let data: Hex;
+    try {
+      data = await this.tokenClient.request({
+        method: "eth_call",
+        params: [
+          { to: tokenAddress as Address, data: toFunctionSelector(signature) },
+          "latest",
+        ],
+      });
+    } catch (error) {
+      if (isContractError(error)) return null;
+      throw error;
+    }
+
+    try {
+      return decode(data);
+    } catch {
+      // 컨트랙트가 아니거나 형식에 맞지 않는 값이다.
+      return null;
+    }
   }
 }

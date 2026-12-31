@@ -89,8 +89,19 @@ model TransferEvent {
 
   @@unique([transactionHash, logIndex])
   @@index([blockNumber])
-  @@index([fromAddress])
-  @@index([toAddress])
+  @@index([fromAddress, blockNumber, logIndex])
+  @@index([toAddress, blockNumber, logIndex])
   @@index([tokenAddress])
   @@map("transfer_events")
+}
+
+// 토큰 이름과 소수 자릿수. 컨트랙트가 알려 주지 않는 값은 비워 둔다.
+model Token {
+  address   String   @id @db.VarChar(42)
+  name      String?
+  symbol    String?
+  decimals  Int?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("tokens")
 }
