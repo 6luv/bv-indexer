@@ -56,7 +56,7 @@ export function shortenAmount(amount: string): string {
 
 const MESSAGES: Record<string, string> = {
   SERVER_UNREACHABLE: "서버에 연결할 수 없습니다.",
-  RPC_UNAVAILABLE: "Sepolia에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요.",
+  RPC_UNAVAILABLE: "이더리움에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요.",
   DATABASE_UNAVAILABLE: "DB에 연결할 수 없습니다.",
   JOB_ALREADY_RUNNING: "이 지갑의 같은 작업이 이미 실행 중입니다.",
 };
@@ -72,7 +72,7 @@ export function toErrorText(error: unknown): string {
 }
 
 const JOB_ERRORS: Record<string, string> = {
-  "RPC request failed": "Sepolia 연결 실패",
+  "RPC request failed": "이더리움 연결 실패",
   "Database request failed": "DB 연결 실패",
 };
 

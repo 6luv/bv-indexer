@@ -71,10 +71,10 @@ test("지갑을 넣으면 진행률이 보이고 완료 뒤 기록이 나온다"
 
   const link = (column: (typeof COLUMNS)[number]) =>
     dashboard.cell(0, column).getByRole("link");
-  const explorer = "https://sepolia.etherscan.io";
+  const explorer = "https://etherscan.io";
   await expect(link("트랜잭션")).toHaveAttribute(
     "href",
-    /^https:\/\/sepolia\.etherscan\.io\/tx\/0x[0-9a-f]{64}$/,
+    /^https:\/\/etherscan\.io\/tx\/0x[0-9a-f]{64}$/,
   );
   await expect(link("블록")).toHaveAttribute("href", `${explorer}/block/500`);
   await expect(link("토큰")).toHaveAttribute(
@@ -290,7 +290,7 @@ test("RPC가 끊겨도 저장된 기록은 보이고 다시 연결된다", async
     ],
   });
   await rpc.start();
-  await expect(page.getByText("Sepolia 연결됨")).toBeVisible();
+  await expect(page.getByText("Ethereum 연결됨")).toBeVisible();
   await expect(dashboard.banner).toHaveCount(0);
   await expect(job).toContainText("실행 중");
   await expect(dashboard.rows).toHaveCount(6);

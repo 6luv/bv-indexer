@@ -16,7 +16,7 @@ export function Choice<T extends string>({
 }: ChoiceProps<T>) {
   return (
     <fieldset className="choice">
-      <legend>{label}</legend>
+      <legend className="visually-hidden">{label}</legend>
       <div className="choice-options">
         {options.map(([option, text]) => (
           <label key={option}>

@@ -7,12 +7,12 @@ import {
   toJobErrorText,
 } from "./format";
 
-const STATUS: Record<JobStatus, { text: string; dot: string }> = {
-  RUNNING: { text: "실행 중", dot: "dot-ok" },
-  RETRYING: { text: "다시 연결 중", dot: "dot-warn" },
-  STOPPED: { text: "중지됨", dot: "dot-idle" },
-  COMPLETED: { text: "완료", dot: "dot-done" },
-  FAILED: { text: "실패", dot: "dot-bad" },
+const STATUS: Record<JobStatus, { text: string; badge: string }> = {
+  RUNNING: { text: "실행 중", badge: "badge-ok" },
+  RETRYING: { text: "다시 연결 중", badge: "badge-warn" },
+  STOPPED: { text: "중지됨", badge: "" },
+  COMPLETED: { text: "완료", badge: "badge-done" },
+  FAILED: { text: "실패", badge: "badge-bad" },
 };
 const VISIBLE_FINISHED_JOBS = 3;
 
@@ -31,19 +31,17 @@ export function JobList({ jobs, onChanged }: JobListProps) {
   ];
   const hiddenCount = jobs.length - visible.length;
 
+  if (jobs.length === 0) return null;
+
   return (
     <section aria-labelledby="jobs-title">
       <h2 id="jobs-title">작업</h2>
       <div className="panel">
-        {jobs.length === 0 ? (
-          <p className="empty">아직 시작한 작업이 없습니다.</p>
-        ) : (
-          <ul className="jobs">
-            {visible.map((job) => (
-              <JobItem key={job.id} job={job} onChanged={onChanged} />
-            ))}
-          </ul>
-        )}
+        <ul className="jobs">
+          {visible.map((job) => (
+            <JobItem key={job.id} job={job} onChanged={onChanged} />
+          ))}
+        </ul>
         {hiddenCount > 0 && (
           <button
             type="button"
@@ -99,7 +97,7 @@ function JobItem({
               ? `블록 ${formatNumber(job.lastProcessedBlock)}까지 읽음`
               : `블록 ${formatNumber(job.startBlock)}부터`}
         </p>
-        {job.progressPercent !== null && (
+        {job.progressPercent !== null && job.status !== "COMPLETED" && (
           <div className="progress">
             <div
               className="progress-track"
@@ -121,8 +119,7 @@ function JobItem({
         )}
       </div>
       <p className="job-status">
-        <span className={`dot ${status.dot}`} />
-        {status.text}
+        <span className={`badge ${status.badge}`}>{status.text}</span>
       </p>
       {isActive(job) && (
         <button

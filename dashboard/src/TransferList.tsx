@@ -13,7 +13,7 @@ import {
   toErrorText,
 } from "./format";
 
-const EXPLORER = "https://sepolia.etherscan.io";
+const EXPLORER = "https://etherscan.io";
 const DIRECTIONS = [
   ["all", "전체"],
   ["sent", "보냄"],
@@ -107,7 +107,9 @@ export function TransferList({
         {wallet && (
           <div className="filters">
             <div className="field">
-              <label htmlFor="wallet-filter">지갑</label>
+              <label htmlFor="wallet-filter" className="visually-hidden">
+                지갑
+              </label>
               <select
                 id="wallet-filter"
                 className="mono"
@@ -123,7 +125,8 @@ export function TransferList({
             </div>
             <Field
               label="토큰"
-              placeholder="전체 (토큰 주소로 찾기)"
+              hideLabel
+              placeholder="토큰 주소로 찾기"
               list="seen-tokens"
               value={tokenInput}
               error={isTokenValid ? undefined : "토큰 주소를 넣어 주세요."}
@@ -155,7 +158,7 @@ export function TransferList({
         {!wallet ? (
           <p className="empty">
             {isReady
-              ? "위에 지갑 주소를 넣고 수집을 시작하면 여기에 기록이 나옵니다."
+              ? "지갑 주소를 넣고 수집을 시작하면 여기에 기록이 나옵니다."
               : "불러오는 중입니다."}
           </p>
         ) : !isTokenValid ? null : !current ? (
@@ -251,7 +254,13 @@ function TransferRow({ item }: { item: Transfer }) {
           path={`token/${token.address}`}
           title={[token.name, token.address].filter(Boolean).join("\n")}
         >
-          {token.symbol ?? shortAddress(token.address)}
+          {token.symbol && (
+            <span
+              className="token-mark"
+              data-mark={[...token.symbol][0]!.toUpperCase()}
+            />
+          )}
+          <span>{token.symbol ?? shortAddress(token.address)}</span>
         </ExplorerLink>
       </td>
     </tr>

@@ -62,7 +62,7 @@ export class Dashboard {
 
   async open() {
     await this.page.goto("/");
-    await expect(this.page.getByText("Sepolia 연결됨")).toBeVisible();
+    await expect(this.page.getByText("Ethereum 연결됨")).toBeVisible();
   }
 
   async startBackfill(wallet: string, from = 1, to = 1000) {

@@ -100,56 +100,55 @@ export function StartForm({ latestBlock, onStarted }: StartFormProps) {
   };
 
   return (
-    <section aria-labelledby="start-title">
-      <h2 id="start-title">수집 시작</h2>
-      <form
-        className={`panel start-form ${type === "BACKFILL" ? "with-range" : ""}`}
-        onSubmit={submit}
-        noValidate
-      >
+    <section className="hero" aria-label="수집 시작">
+      <h2>이더리움 지갑의 토큰 전송을 모아 보세요</h2>
+      <form className="start-form" onSubmit={submit} noValidate>
         <Field
           label="지갑 주소"
-          placeholder="0x"
+          hideLabel
+          placeholder="0x로 시작하는 지갑 주소"
           className="mono"
           value={wallet}
           error={errors.wallet}
           onChange={(event) => setWallet(event.target.value)}
         />
-        <Choice
-          label="수집 방법"
-          name="job-type"
-          options={TYPES}
-          value={type}
-          onChange={(next) => {
-            setType(next);
-            setErrors({});
-          }}
-        />
-        <p className="hint">
-          {type === "BACKFILL"
-            ? "정한 블록 범위에서 아직 읽지 않은 전송을 모읍니다."
-            : "최신 블록부터 새로 생기는 전송을 계속 모읍니다. 하던 지갑은 이어서 읽습니다."}
-        </p>
-        {type === "BACKFILL" && (
-          <div className="block-range">
-            <Field
-              label="시작 블록"
-              inputMode="numeric"
-              value={start}
-              error={errors.start}
-              onChange={(event) => setStart(event.target.value)}
-            />
-            <Field
-              label="끝 블록"
-              inputMode="numeric"
-              value={end}
-              error={errors.end}
-              onChange={(event) => setEnd(event.target.value)}
-            />
-          </div>
-        )}
+        <div className="start-options">
+          <Choice
+            label="수집 방법"
+            name="job-type"
+            options={TYPES}
+            value={type}
+            onChange={(next) => {
+              setType(next);
+              setErrors({});
+            }}
+          />
+          {type === "BACKFILL" && (
+            <div className="block-range">
+              <Field
+                label="시작 블록"
+                inputMode="numeric"
+                value={start}
+                error={errors.start}
+                onChange={(event) => setStart(event.target.value)}
+              />
+              <Field
+                label="끝 블록"
+                inputMode="numeric"
+                value={end}
+                error={errors.end}
+                onChange={(event) => setEnd(event.target.value)}
+              />
+            </div>
+          )}
+          <p className="hint">
+            {type === "BACKFILL"
+              ? "정한 블록 범위에서 아직 읽지 않은 전송을 모읍니다."
+              : "최신 블록부터 새로 생기는 전송을 계속 모읍니다. 하던 지갑은 이어서 읽습니다."}
+          </p>
+        </div>
         <button type="submit" className="primary" disabled={isSubmitting}>
-          시작
+          수집 시작
         </button>
         {errors.form && (
           <p className="field-error form-error" role="alert">
