@@ -44,11 +44,11 @@ test("지갑을 넣으면 진행률이 보이고 완료 뒤 기록이 나온다"
 
   // 최신 기록이 위에 온다. 방향은 배지로 보여 주고 금액에는 부호가 없다.
   const expected = [
-    [500, WALLET, "보냄", OTHER, "12345", short(UNKNOWN_TOKEN)],
-    [400, OTHER, "받음", WALLET, `${UINT256_WHOLE}.584007`, "DEMO"],
-    [300, WALLET, "나에게", WALLET, "3", "DEMO"],
-    [200, WALLET, "보냄", OTHER, "0.25", "DEMO"],
-    [100, OTHER, "받음", WALLET, "1.5", "DEMO"],
+    [500, WALLET, "OUT", OTHER, "12345", short(UNKNOWN_TOKEN)],
+    [400, OTHER, "IN", WALLET, `${UINT256_WHOLE}.584007`, "DEMO"],
+    [300, WALLET, "SELF", WALLET, "3", "DEMO"],
+    [200, WALLET, "OUT", OTHER, "0.25", "DEMO"],
+    [100, OTHER, "IN", WALLET, "1.5", "DEMO"],
   ] as const;
   for (const [i, [block, from, way, to, amount, token]] of expected.entries()) {
     await expect(rows.nth(i).getByRole("cell")).toHaveText([
@@ -102,13 +102,13 @@ test("방향과 토큰으로 걸러 본다", async ({ dashboard }) => {
   const { rows, transfers } = dashboard;
   await expect(rows).toHaveCount(5);
 
-  // 나에게 보낸 기록은 보냄과 받음에 모두 나온다.
-  await transfers.getByRole("radio", { name: "보냄" }).check();
+  // 나에게 보낸 기록은 IN과 OUT에 모두 나온다.
+  await transfers.getByRole("radio", { name: "OUT", exact: true }).check();
   await expect(rows).toHaveCount(3);
-  await expect(rows.filter({ hasText: "받음" })).toHaveCount(0);
+  await expect(rows.filter({ hasText: "IN" })).toHaveCount(0);
 
-  await transfers.getByRole("radio", { name: "받음" }).check();
-  await expect(rows.filter({ hasText: "보냄" })).toHaveCount(0);
+  await transfers.getByRole("radio", { name: "IN", exact: true }).check();
+  await expect(rows.filter({ hasText: "OUT" })).toHaveCount(0);
   await expect(rows).toHaveCount(3);
 
   await transfers.getByRole("radio", { name: "전체" }).check();

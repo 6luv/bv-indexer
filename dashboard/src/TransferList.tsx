@@ -16,8 +16,8 @@ import {
 const EXPLORER = "https://etherscan.io";
 const DIRECTIONS = [
   ["all", "전체"],
-  ["sent", "보냄"],
-  ["received", "받음"],
+  ["received", "IN"],
+  ["sent", "OUT"],
 ] as const;
 
 type Loaded = {
@@ -218,7 +218,7 @@ function TransferTable({ items }: { items: Transfer[] }) {
   );
 }
 
-const DIRECTION_TEXT = { SENT: "보냄", RECEIVED: "받음", SELF: "나에게" };
+const DIRECTION_TEXT = { SENT: "OUT", RECEIVED: "IN", SELF: "SELF" };
 
 function TransferRow({ item }: { item: Transfer }) {
   const { token, direction, transactionHash: hash, blockNumber } = item;
