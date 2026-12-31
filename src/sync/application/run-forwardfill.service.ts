@@ -1,42 +1,91 @@
 import { Injectable } from "@nestjs/common";
+import { abortableSleep } from "@/shared/abortable-sleep";
 import { SyncJob } from "../domain/model/sync-job";
 import { BlockReader } from "../domain/protocol/block-reader.protocol";
-import { BlockBatchProcessor } from "./block-batch-processor.service";
+import { SyncJobRepository } from "../domain/repository/sync-job.repository";
+import {
+  BlockBatchProcessor,
+  ProgressHandler,
+} from "./block-batch-processor.service";
+import { ChainReorgService } from "./chain-reorg.service";
+
+// 확정된 블록은 한 번에 이만큼 읽는다.
+const FINALIZED_BATCH_SIZE = 100n;
 
 @Injectable()
 export class RunForwardfillService {
-  private shouldStop = false;
-
   constructor(
     private readonly blockReader: BlockReader,
-    private readonly pollingIntervalMs: number = 3000,
+    private readonly syncJobRepository: SyncJobRepository,
+    private readonly chainReorgService: ChainReorgService,
     private readonly blockBatchProcessor: BlockBatchProcessor,
   ) {}
 
-  public stop(): void {
-    this.shouldStop = true;
-  }
+  // 저장된 진행 위치 다음부터 새 블록을 계속 따라간다.
+  async run(
+    job: SyncJob,
+    signal: AbortSignal,
+    onProgress: ProgressHandler,
+  ): Promise<void> {
+    const pollingIntervalMs = job.pollingIntervalMs ?? 3000;
 
-  // 작업의 시작 블록부터 새 블록을 계속 따라간다.
-  async runForwardfill(job: SyncJob): Promise<void> {
-    let nextBlockNumber = job.startBlock;
+    while (!signal.aborted) {
+      const latestBlock = await this.blockReader.getLatestBlockNumber();
+      // 다른 지갑의 작업이 진행 위치를 되돌릴 수 있어서 매번 DB에서 읽는다.
+      const currentJob = await this.syncJobRepository.findById(job.id);
+      if (!currentJob) throw new Error("Sync job not found");
 
-    while (!this.shouldStop) {
-      const latestBlockNumber = await this.blockReader.getLatestBlockNumber();
+      const nextBlock =
+        currentJob.lastProcessedBlock === null
+          ? currentJob.startBlock
+          : currentJob.lastProcessedBlock + 1n;
 
-      while (nextBlockNumber <= latestBlockNumber && !this.shouldStop) {
-        await this.blockBatchProcessor.process(job, {
-          fromBlock: nextBlockNumber,
-          toBlock: nextBlockNumber,
-        });
-        nextBlockNumber += 1n;
+      if (nextBlock > latestBlock) {
+        await onProgress();
+        await abortableSleep(pollingIntervalMs, signal);
+        continue;
       }
 
-      if (this.shouldStop) break;
-
-      await new Promise((resolve) =>
-        setTimeout(resolve, this.pollingIntervalMs),
+      const saved = await this.processNext(
+        currentJob,
+        nextBlock,
+        latestBlock,
       );
+      if (saved === "ROLLED_BACK") continue;
+
+      if (saved) {
+        await onProgress();
+      } else {
+        await abortableSleep(pollingIntervalMs, signal);
+      }
     }
+  }
+
+  // 확정된 블록은 묶어서 읽고, 확정되지 않은 블록은 하나씩 이어지는지 확인하며 읽는다.
+  private async processNext(
+    job: SyncJob,
+    nextBlock: bigint,
+    latestBlock: bigint,
+  ): Promise<boolean | "ROLLED_BACK"> {
+    const finalizedBlock = await this.blockReader.getFinalizedBlockNumber();
+
+    if (nextBlock <= finalizedBlock) {
+      if (await this.chainReorgService.rollbackIfReorged(latestBlock)) {
+        return "ROLLED_BACK";
+      }
+
+      const batchEnd = nextBlock + FINALIZED_BATCH_SIZE - 1n;
+      return this.blockBatchProcessor.process(job, {
+        fromBlock: nextBlock,
+        toBlock: batchEnd < finalizedBlock ? batchEnd : finalizedBlock,
+      });
+    }
+
+    const header = await this.blockReader.getBlockHeader(nextBlock);
+    if (await this.chainReorgService.rollbackIfReorged(latestBlock, header)) {
+      return "ROLLED_BACK";
+    }
+
+    return this.blockBatchProcessor.processBlock(job, header);
   }
 }

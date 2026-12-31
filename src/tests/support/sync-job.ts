@@ -5,12 +5,14 @@ export function createSyncJob(overrides: Partial<SyncJob> = {}): SyncJob {
   return {
     id: "00000000-0000-4000-8000-000000000001",
     type: JobType.BACKFILL,
+    status: "RUNNING",
     walletAddress: "0x" + "a".repeat(40),
     startBlock: 100n,
     endBlock: 159n,
     batchSize: 10,
     pollingIntervalMs: null,
     lastProcessedBlock: null,
+    lastError: null,
     ...overrides,
   };
 }

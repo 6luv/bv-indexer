@@ -1,9 +1,11 @@
 import { Injectable } from "@nestjs/common";
-import { SyncJob as SyncJobRow } from "@/generated/prisma";
+import { Prisma, SyncJob as SyncJobRow } from "@/generated/prisma";
 import { prisma } from "@/shared/database/prisma-client";
 import { JobType } from "@/shared/types/job-type.enum";
 import {
+  ActiveJobStatus,
   FinishedJobStatus,
+  JobAlreadyRunningError,
   NewSyncJob,
   SyncJob,
 } from "@/sync/domain/model/sync-job";
@@ -13,33 +15,58 @@ function toSyncJob(row: SyncJobRow): SyncJob {
   return {
     id: row.id,
     type: row.type as JobType,
+    status: row.status,
     walletAddress: row.walletAddress,
     startBlock: row.startBlock,
     endBlock: row.endBlock,
     batchSize: row.batchSize,
     pollingIntervalMs: row.pollingIntervalMs,
     lastProcessedBlock: row.lastProcessedBlock,
+    lastError: row.lastError,
   };
 }
 
 @Injectable()
 export class PostgresSyncJobRepository implements SyncJobRepository {
   async create(job: NewSyncJob): Promise<SyncJob> {
-    const row = await prisma.syncJob.create({
-      data: { ...job, status: "RUNNING" },
-    });
-    return toSyncJob(row);
+    try {
+      const row = await prisma.syncJob.create({
+        data: { ...job, status: "RUNNING" },
+      });
+      return toSyncJob(row);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        throw new JobAlreadyRunningError();
+      }
+      throw error;
+    }
   }
 
-  async finish(
+  async updateStatus(
     id: string,
-    status: FinishedJobStatus,
+    status: ActiveJobStatus | FinishedJobStatus,
     lastError?: string,
   ): Promise<void> {
     await prisma.syncJob.update({
       where: { id },
       data: { status, lastError: lastError ?? null },
     });
+  }
+
+  async findById(id: string): Promise<SyncJob | null> {
+    const row = await prisma.syncJob.findUnique({ where: { id } });
+    return row ? toSyncJob(row) : null;
+  }
+
+  async findActive(): Promise<SyncJob[]> {
+    const rows = await prisma.syncJob.findMany({
+      where: { status: { in: ["RUNNING", "RETRYING"] } },
+      orderBy: { createdAt: "asc" },
+    });
+    return rows.map(toSyncJob);
   }
 
   async findLatest(type: JobType): Promise<SyncJob | null> {
@@ -59,12 +86,5 @@ export class PostgresSyncJobRepository implements SyncJobRepository {
       _max: { lastProcessedBlock: true },
     });
     return result._max.lastProcessedBlock;
-  }
-
-  async stopInterrupted(): Promise<void> {
-    await prisma.syncJob.updateMany({
-      where: { status: { in: ["RUNNING", "RETRYING"] } },
-      data: { status: "STOPPED", lastError: "Server restarted" },
-    });
   }
 }

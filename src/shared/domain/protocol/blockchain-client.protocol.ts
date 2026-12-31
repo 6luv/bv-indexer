@@ -1,3 +1,4 @@
+import { BlockHeader } from "@/sync/domain/model/block-header";
 import { Log } from "@/transfer-indexing/domain/model/log";
 import { Transaction } from "@/transfer-indexing/domain/model/transaction";
 
@@ -5,9 +6,15 @@ export const BLOCKCHAIN_CLIENT = Symbol("BLOCKCHAIN_CLIENT");
 
 export interface BlockchainClient {
   getLatestBlockNumber(): Promise<bigint>;
+  getFinalizedBlockNumber(): Promise<bigint>;
+  getBlockHeader(blockNumber: bigint): Promise<BlockHeader>;
   getTransferLogs(
     fromBlock: bigint,
     toBlock: bigint,
+    walletAddress: string,
+  ): Promise<Log[]>;
+  getTransferLogsByBlockHash(
+    blockHash: string,
     walletAddress: string,
   ): Promise<Log[]>;
   getTransactionsByBlockNumber(blockNumber: bigint): Promise<Transaction[]>;

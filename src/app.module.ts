@@ -17,6 +17,10 @@ import { SYNC_JOB_REPOSITORY } from "./sync/domain/repository/sync-job.repositor
 import { INDEXED_BLOCK_REPOSITORY } from "./sync/domain/repository/indexed-block.repository";
 import { PostgresSyncJobRepository } from "./sync/infrastructure/database/postgres-sync-job.repository";
 import { PostgresIndexedBlockRepository } from "./sync/infrastructure/database/postgres-indexed-block.repository";
+import { APP_FILTER } from "@nestjs/core";
+import { ApiExceptionFilter } from "./shared/error/api-exception.filter";
+import { SyncJobRunner } from "./sync/application/sync-job-runner.service";
+import { DEFAULT_RETRY_POLICY, RETRY_POLICY } from "./sync/application/retry-policy";
 
 @Module({
   controllers: [SyncController],
@@ -53,6 +57,15 @@ import { PostgresIndexedBlockRepository } from "./sync/infrastructure/database/p
     {
       provide: INDEXED_BLOCK_REPOSITORY,
       useClass: PostgresIndexedBlockRepository,
+    },
+    {
+      provide: RETRY_POLICY,
+      useValue: DEFAULT_RETRY_POLICY,
+    },
+    SyncJobRunner,
+    {
+      provide: APP_FILTER,
+      useClass: ApiExceptionFilter,
     },
   ],
 })

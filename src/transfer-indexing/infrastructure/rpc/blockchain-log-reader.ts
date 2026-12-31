@@ -24,4 +24,14 @@ export class BlockchainLogReader implements LogReader {
       walletAddress,
     );
   }
+
+  async getTransferLogsByBlockHash(
+    blockHash: string,
+    walletAddress: string,
+  ): Promise<Log[]> {
+    return this.blockchainClient.getTransferLogsByBlockHash(
+      blockHash,
+      walletAddress,
+    );
+  }
 }

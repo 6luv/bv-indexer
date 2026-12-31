@@ -1,25 +1,13 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Get,
+  HttpCode,
   Inject,
-  Logger,
-  OnModuleInit,
+  NotFoundException,
   Post,
 } from "@nestjs/common";
 import { JobType } from "@/shared/types/job-type.enum";
-import { Erc20TransferEventDecoder } from "@/transfer-indexing/infrastructure/decoder/erc20-transfer-event.decoder";
-import { TransferEventIndexerService } from "@/transfer-indexing/application/transfer-event-indexer.service";
-import { TransferEventService } from "@/transfer-indexing/application/transfer-event.service";
-import {
-  LOG_READER,
-  LogReader,
-} from "@/transfer-indexing/domain/protocol/log-reader.protocol";
-import {
-  TRANSACTION_READER,
-  TransactionReader,
-} from "@/transfer-indexing/domain/protocol/transaction-reader.protocol";
 import {
   TRANSACTION_REPOSITORY,
   TransactionRepository,
@@ -28,18 +16,11 @@ import {
   TRANSFER_EVENT_REPOSITORY,
   TransferEventRepository,
 } from "@/transfer-indexing/domain/repository/transfer-event.repository";
-import { BlockBatchProcessor } from "../application/block-batch-processor.service";
-import { RunBackfillService } from "../application/run-backfill.service";
-import { RunForwardfillService } from "../application/run-forwardfill.service";
-import { SyncJob } from "../domain/model/sync-job";
+import { SyncJobRunner } from "../application/sync-job-runner.service";
 import {
   BLOCK_READER,
   BlockReader,
 } from "../domain/protocol/block-reader.protocol";
-import {
-  INDEXED_BLOCK_REPOSITORY,
-  IndexedBlockRepository,
-} from "../domain/repository/indexed-block.repository";
 import {
   SYNC_JOB_REPOSITORY,
   SyncJobRepository,
@@ -48,65 +29,52 @@ import {
   parseBlockNumber,
   parsePositiveInteger,
   parseWalletAddress,
+  rejectRequest,
 } from "./sync-request.parser";
 
+const toNumber = (value: bigint | null | undefined) =>
+  value === null || value === undefined ? null : Number(value);
+
 @Controller("api/indexer")
-export class SyncController implements OnModuleInit {
-  private readonly logger = new Logger(SyncController.name);
-
-  private isForwardfillRunning = false;
-  private isBackfillRunning = false;
-
-  private activeForwardfillService: RunForwardfillService | null = null;
-  private currentTargetWalletAddress: string | null = null;
-  private lastErrorMessage: string | null = null;
-
+export class SyncController {
   constructor(
+    @Inject(SyncJobRunner)
+    private readonly syncJobRunner: SyncJobRunner,
     @Inject(SYNC_JOB_REPOSITORY)
     private readonly syncJobRepository: SyncJobRepository,
-    @Inject(INDEXED_BLOCK_REPOSITORY)
-    private readonly indexedBlockRepository: IndexedBlockRepository,
     @Inject(BLOCK_READER)
     private readonly blockReader: BlockReader,
-    @Inject(LOG_READER)
-    private readonly logReader: LogReader,
-    @Inject(TRANSACTION_READER)
-    private readonly transactionReader: TransactionReader,
-    @Inject(Erc20TransferEventDecoder)
-    private readonly transferEventDecoder: Erc20TransferEventDecoder,
     @Inject(TRANSACTION_REPOSITORY)
     private readonly transactionRepository: TransactionRepository,
     @Inject(TRANSFER_EVENT_REPOSITORY)
     private readonly transferEventRepository: TransferEventRepository,
   ) {}
 
-  async onModuleInit(): Promise<void> {
-    await this.syncJobRepository.stopInterrupted();
-  }
-
   @Get("status")
   async getStatus() {
-    const backfillJob = await this.syncJobRepository.findLatest(
-      JobType.BACKFILL,
-    );
-    const forwardfillJob = await this.syncJobRepository.findLatest(
-      JobType.FORWARDFILL,
-    );
-
-    const latestBlock = await this.blockReader.getLatestBlockNumber();
-    const savedTransactionCount = await this.transactionRepository.count();
-    const savedTransferEventCount = await this.transferEventRepository.count();
-
-    const toNumber = (value: bigint | null | undefined) =>
-      value === null || value === undefined ? null : Number(value);
+    const [
+      latestBlock,
+      backfillJob,
+      forwardfillJob,
+      savedTransactionCount,
+      savedTransferEventCount,
+    ] = await Promise.all([
+      // RPC가 끊겨도 저장된 진행 상황은 볼 수 있어야 한다.
+      this.blockReader.getLatestBlockNumber().catch(() => null),
+      this.syncJobRepository.findLatest(JobType.BACKFILL),
+      this.syncJobRepository.findLatest(JobType.FORWARDFILL),
+      this.transactionRepository.count(),
+      this.transferEventRepository.count(),
+    ]);
 
     return {
-      targetWalletAddress: this.currentTargetWalletAddress,
+      targetWalletAddress:
+        (forwardfillJob ?? backfillJob)?.walletAddress ?? null,
 
-      latestBlock: Number(latestBlock),
+      latestBlock: toNumber(latestBlock),
 
       backfill: {
-        status: this.isBackfillRunning ? "RUNNING" : "IDLE",
+        status: backfillJob?.status ?? "IDLE",
         startBlock: toNumber(backfillJob?.startBlock),
         endBlock: toNumber(backfillJob?.endBlock),
         batchSize: backfillJob?.batchSize ?? null,
@@ -114,7 +82,7 @@ export class SyncController implements OnModuleInit {
       },
 
       forwardfill: {
-        status: this.isForwardfillRunning ? "RUNNING" : "IDLE",
+        status: forwardfillJob?.status ?? "IDLE",
         pollingIntervalMs: forwardfillJob?.pollingIntervalMs ?? null,
         lastProcessedBlock: toNumber(forwardfillJob?.lastProcessedBlock),
       },
@@ -124,12 +92,13 @@ export class SyncController implements OnModuleInit {
       savedLogCount: 0,
       savedTransferEventCount,
 
-      errorMessage: this.lastErrorMessage,
+      errorMessage: forwardfillJob?.lastError ?? backfillJob?.lastError ?? null,
       updatedAt: new Date().toISOString(),
     };
   }
 
   @Post("backfill")
+  @HttpCode(202)
   async backfill(@Body() body: any) {
     const walletAddress = parseWalletAddress(body?.targetWalletAddress);
     const startBlock = parseBlockNumber(body.startBlock, "startBlock");
@@ -137,164 +106,83 @@ export class SyncController implements OnModuleInit {
     const batchSize = parsePositiveInteger(body.batchSize, "batchSize");
 
     if (startBlock > endBlock) {
-      throw new BadRequestException({
-        ok: false,
-        message: "startBlock must be less than or equal to endBlock",
-      });
+      rejectRequest(
+        "startBlock",
+        "startBlock must be less than or equal to endBlock",
+      );
     }
 
-    if (this.isBackfillRunning) {
-      return { ok: false, message: "Backfill is already running" };
+    // 확정되지 않은 블록은 바뀔 수 있어서 새 블록 확인에서만 읽는다.
+    const finalizedBlock = await this.blockReader.getFinalizedBlockNumber();
+    if (endBlock > finalizedBlock) {
+      rejectRequest(
+        "endBlock",
+        `endBlock must be less than or equal to the finalized block ${finalizedBlock}`,
+      );
     }
 
-    this.isBackfillRunning = true;
-    let job: SyncJob;
-
-    try {
-      // 아직 만들어지지 않은 블록을 읽은 것으로 저장하지 않게 막는다.
-      const latestBlock = await this.blockReader.getLatestBlockNumber();
-      if (endBlock > latestBlock) {
-        throw new BadRequestException({
-          ok: false,
-          message: `endBlock must be less than or equal to ${latestBlock}`,
-        });
-      }
-
-      job = await this.syncJobRepository.create({
-        type: JobType.BACKFILL,
-        walletAddress,
-        startBlock,
-        endBlock,
-        batchSize,
-        pollingIntervalMs: null,
-      });
-    } catch (error) {
-      this.isBackfillRunning = false;
-      throw error;
-    }
-
-    this.currentTargetWalletAddress = walletAddress;
-    this.lastErrorMessage = null;
-
-    const runBackfillService = new RunBackfillService(
-      this.indexedBlockRepository,
-      this.createBlockBatchProcessor(walletAddress),
-    );
-
-    void runBackfillService
-      .runBackfill(job)
-      .then(() => this.syncJobRepository.finish(job.id, "COMPLETED"))
-      .catch((error) => this.handleFailure(job, error))
-      .finally(() => {
-        this.isBackfillRunning = false;
-      });
+    await this.syncJobRunner.start({
+      type: JobType.BACKFILL,
+      walletAddress,
+      startBlock,
+      endBlock,
+      batchSize,
+      pollingIntervalMs: null,
+    });
 
     return { ok: true, message: "Backfill started" };
   }
 
   @Post("forwardfill")
+  @HttpCode(202)
   async forwardfill(@Body() body: any) {
     const walletAddress = parseWalletAddress(body?.targetWalletAddress);
     const pollingIntervalMs = parsePositiveInteger(
       body.pollingIntervalMs ?? 3000,
       "pollingIntervalMs",
+      3_600_000,
     );
 
-    if (this.isForwardfillRunning) {
-      return { ok: false, message: "Forwardfill is already running" };
-    }
-
-    this.isForwardfillRunning = true;
-    let job: SyncJob;
-
-    try {
-      const lastProcessedBlock =
-        await this.syncJobRepository.findLastProcessedBlock(
-          JobType.FORWARDFILL,
-          walletAddress,
-        );
-
-      job = await this.syncJobRepository.create({
-        type: JobType.FORWARDFILL,
+    const lastProcessedBlock =
+      await this.syncJobRepository.findLastProcessedBlock(
+        JobType.FORWARDFILL,
         walletAddress,
-        startBlock:
-          lastProcessedBlock === null
-            ? await this.blockReader.getLatestBlockNumber()
-            : lastProcessedBlock + 1n,
-        endBlock: null,
-        batchSize: null,
-        pollingIntervalMs,
-      });
-    } catch (error) {
-      this.isForwardfillRunning = false;
-      throw error;
-    }
+      );
 
-    this.currentTargetWalletAddress = walletAddress;
-    this.lastErrorMessage = null;
-
-    const runForwardfillService = new RunForwardfillService(
-      this.blockReader,
+    await this.syncJobRunner.start({
+      type: JobType.FORWARDFILL,
+      walletAddress,
+      startBlock:
+        lastProcessedBlock === null
+          ? await this.blockReader.getLatestBlockNumber()
+          : lastProcessedBlock + 1n,
+      endBlock: null,
+      batchSize: null,
       pollingIntervalMs,
-      this.createBlockBatchProcessor(walletAddress),
-    );
-    this.activeForwardfillService = runForwardfillService;
-
-    void runForwardfillService
-      .runForwardfill(job)
-      .then(() => this.syncJobRepository.finish(job.id, "STOPPED"))
-      .catch((error) => this.handleFailure(job, error))
-      .finally(() => {
-        this.isForwardfillRunning = false;
-        this.activeForwardfillService = null;
-      });
+    });
 
     return { ok: true, message: "Forwardfill started" };
   }
 
+  // 지갑 주소를 넣으면 그 지갑만, 넣지 않으면 모두 중지한다.
   @Post("forwardfill/stop")
-  async stopForwardfill() {
-    if (!this.isForwardfillRunning || !this.activeForwardfillService) {
-      return { ok: false, message: "Forwardfill is not running" };
-    }
+  @HttpCode(202)
+  async stopForwardfill(@Body() body: any) {
+    const stoppedCount = this.syncJobRunner.stop({
+      type: JobType.FORWARDFILL,
+      ...(body?.targetWalletAddress === undefined
+        ? {}
+        : { walletAddress: parseWalletAddress(body.targetWalletAddress) }),
+    });
 
-    this.activeForwardfillService.stop();
+    if (stoppedCount === 0) {
+      throw new NotFoundException({
+        ok: false,
+        code: "JOB_NOT_FOUND",
+        message: "Forwardfill is not running",
+      });
+    }
 
     return { ok: true, message: "Forwardfill stop requested" };
-  }
-
-  private async handleFailure(job: SyncJob, error: unknown): Promise<void> {
-    const message = error instanceof Error ? error.message : "Unknown error";
-
-    this.lastErrorMessage = message;
-    this.logger.error(
-      `${job.type} failed: ${message}`,
-      error instanceof Error ? error.stack : undefined,
-    );
-
-    try {
-      await this.syncJobRepository.finish(job.id, "FAILED", message);
-    } catch (finishError) {
-      this.logger.error(`Failed to update job ${job.id}`, finishError);
-    }
-  }
-
-  private createBlockBatchProcessor(
-    walletAddress: string,
-  ): BlockBatchProcessor {
-    const transferEventIndexerService = new TransferEventIndexerService(
-      this.transferEventDecoder,
-      this.transactionReader,
-      walletAddress,
-    );
-
-    return new BlockBatchProcessor(
-      new TransferEventService(
-        this.logReader,
-        transferEventIndexerService,
-        walletAddress,
-      ),
-      this.indexedBlockRepository,
-    );
   }
 }

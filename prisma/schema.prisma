@@ -49,6 +49,14 @@ model IndexedRange {
   @@map("indexed_ranges")
 }
 
+// 최근에 저장한 블록. 다음 블록이 이어지는지 확인하는 데 쓴다.
+model RecentBlock {
+  number BigInt @id
+  hash   String @db.VarChar(66)
+
+  @@map("recent_blocks")
+}
+
 model Transaction {
   hash           String   @id @db.VarChar(66)
   fromAddress    String   @map("from_address") @db.VarChar(42)

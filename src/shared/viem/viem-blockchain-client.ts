@@ -7,9 +7,11 @@ import {
   getAddress,
   Hash,
   http,
+  Log as ViemLog,
   parseAbiItem,
 } from "viem";
 import { sepolia } from "viem/chains";
+import { BlockHeader } from "@/sync/domain/model/block-header";
 import { Log } from "@/transfer-indexing/domain/model/log";
 import { Transaction } from "@/transfer-indexing/domain/model/transaction";
 import { BlockchainClient } from "../domain/protocol/blockchain-client.protocol";
@@ -30,6 +32,8 @@ const transferEvent = parseAbiItem(
   "event Transfer(address indexed from, address indexed to, uint256 value)",
 );
 
+type TransferLog = ViemLog<bigint, number, false, typeof transferEvent, true>;
+
 const BLOCK_RANGE_ERROR = /block range|specify an address/i;
 const RESULT_COUNT_ERROR = /more than \d+ results|response size/i;
 
@@ -47,7 +51,7 @@ export class ViemBlockchainClient implements BlockchainClient {
     transport: http(getRpcUrl(), {
       batch: {
         batchSize: 10,
-        wait: 100,
+        wait: 10,
       },
     }),
   });
@@ -57,7 +61,19 @@ export class ViemBlockchainClient implements BlockchainClient {
     return this.client.getBlockNumber({ cacheTime: 0 });
   }
 
-  // 지갑이 보낸 전송과 받은 전송을 나눠서 요청하고, 두 번 나온 로그는 하나만 남긴다.
+  async getFinalizedBlockNumber(): Promise<bigint> {
+    const block = await this.client.getBlock({ blockTag: "finalized" });
+    return block.number;
+  }
+
+  async getBlockHeader(blockNumber: bigint): Promise<BlockHeader> {
+    const { number, hash, parentHash } = await this.client.getBlock({
+      blockNumber,
+    });
+    return { number, hash, parentHash };
+  }
+
+  // 지갑이 보낸 전송과 받은 전송을 나눠서 요청한다.
   async getTransferLogs(
     fromBlock: bigint,
     toBlock: bigint,
@@ -68,12 +84,31 @@ export class ViemBlockchainClient implements BlockchainClient {
       this.fetchTransferLogs(fromBlock, toBlock, { from: wallet }),
       this.fetchTransferLogs(fromBlock, toBlock, { to: wallet }),
     ]);
+    return this.toLogs([...sent, ...received]);
+  }
 
+  async getTransferLogsByBlockHash(
+    blockHash: string,
+    walletAddress: string,
+  ): Promise<Log[]> {
+    const wallet = getAddress(walletAddress);
+    const logs = await Promise.all(
+      [{ from: wallet }, { to: wallet }].map((args) =>
+        this.client.getLogs({
+          blockHash: blockHash as Hash,
+          event: transferEvent,
+          args,
+          strict: true,
+        }),
+      ),
+    );
+    return this.toLogs(logs.flat());
+  }
+
+  // 두 번 나온 로그는 하나만 남기고 블록 순서로 정렬한다.
+  private async toLogs(logs: TransferLog[]): Promise<Log[]> {
     const uniqueLogs = new Map(
-      [...sent, ...received].map((log) => [
-        `${log.transactionHash}:${log.logIndex}`,
-        log,
-      ]),
+      logs.map((log) => [`${log.transactionHash}:${log.logIndex}`, log]),
     );
     const timestamps = await this.getMissingTimestamps([
       ...uniqueLogs.values(),
@@ -106,7 +141,7 @@ export class ViemBlockchainClient implements BlockchainClient {
     fromBlock: bigint,
     toBlock: bigint,
     args: { from: Address } | { to: Address },
-  ) {
+  ): Promise<TransferLog[]> {
     const request = () =>
       this.client.getLogs({
         fromBlock,
@@ -133,10 +168,8 @@ export class ViemBlockchainClient implements BlockchainClient {
     }
 
     const middle = (fromBlock + toBlock) / 2n;
-    const left: Awaited<ReturnType<typeof request>> =
-      await this.fetchTransferLogs(fromBlock, middle, args);
-    const right: Awaited<ReturnType<typeof request>> =
-      await this.fetchTransferLogs(middle + 1n, toBlock, args);
+    const left = await this.fetchTransferLogs(fromBlock, middle, args);
+    const right = await this.fetchTransferLogs(middle + 1n, toBlock, args);
     return [...left, ...right];
   }
 
@@ -203,6 +236,12 @@ export class ViemBlockchainClient implements BlockchainClient {
         this.client.getTransaction({ hash: txHash as Hash }),
       ),
     );
+    // 재구성으로 블록에서 빠진 트랜잭션은 잠시 blockHash가 없다.
+    const pending = transactions.find((tx) => !tx.blockHash);
+    if (pending) {
+      throw new Error(`Transaction ${pending.hash} is not in a block`);
+    }
+
     const blockHashes = [...new Set(transactions.map((tx) => tx.blockHash))];
     const blocks = new Map(
       await Promise.all(
