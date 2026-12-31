@@ -21,9 +21,18 @@ import { APP_FILTER } from "@nestjs/core";
 import { ApiExceptionFilter } from "./shared/error/api-exception.filter";
 import { SyncJobRunner } from "./sync/application/sync-job-runner.service";
 import { DEFAULT_RETRY_POLICY, RETRY_POLICY } from "./sync/application/retry-policy";
+import { GetSyncJobsService } from "./sync/application/get-sync-jobs.service";
+import { SaveTokenMetadataService } from "./token/application/save-token-metadata.service";
+import { TOKEN_METADATA_READER } from "./token/domain/protocol/token-metadata-reader.protocol";
+import { TOKEN_REPOSITORY } from "./token/domain/repository/token.repository";
+import { PostgresTokenRepository } from "./token/infrastructure/database/postgres-token.repository";
+import { BlockchainTokenMetadataReader } from "./token/infrastructure/rpc/blockchain-token-metadata-reader";
+import { TRANSFER_QUERY_REPOSITORY } from "./transfer-query/domain/transfer-query.repository";
+import { TransferController } from "./transfer-query/entry-point/transfer.controller";
+import { PostgresTransferQueryRepository } from "./transfer-query/infrastructure/postgres-transfer-query.repository";
 
 @Module({
-  controllers: [SyncController],
+  controllers: [SyncController, TransferController],
   providers: [
     Erc20TransferEventDecoder,
     {
@@ -63,6 +72,20 @@ import { DEFAULT_RETRY_POLICY, RETRY_POLICY } from "./sync/application/retry-pol
       useValue: DEFAULT_RETRY_POLICY,
     },
     SyncJobRunner,
+    GetSyncJobsService,
+    {
+      provide: TOKEN_REPOSITORY,
+      useClass: PostgresTokenRepository,
+    },
+    {
+      provide: TOKEN_METADATA_READER,
+      useClass: BlockchainTokenMetadataReader,
+    },
+    SaveTokenMetadataService,
+    {
+      provide: TRANSFER_QUERY_REPOSITORY,
+      useClass: PostgresTransferQueryRepository,
+    },
     {
       provide: APP_FILTER,
       useClass: ApiExceptionFilter,

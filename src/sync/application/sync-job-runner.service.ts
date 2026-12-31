@@ -8,6 +8,7 @@ import {
 import { abortableSleep } from "@/shared/abortable-sleep";
 import { redactSecrets, toPublicErrorMessage } from "@/shared/error/public-error";
 import { JobType } from "@/shared/types/job-type.enum";
+import { SaveTokenMetadataService } from "@/token/application/save-token-metadata.service";
 import { TransferEventIndexerService } from "@/transfer-indexing/application/transfer-event-indexer.service";
 import { TransferEventService } from "@/transfer-indexing/application/transfer-event.service";
 import {
@@ -36,7 +37,10 @@ import {
   SYNC_JOB_REPOSITORY,
   SyncJobRepository,
 } from "../domain/repository/sync-job.repository";
-import { BlockBatchProcessor } from "./block-batch-processor.service";
+import {
+  BlockBatchProcessor,
+  ProgressHandler,
+} from "./block-batch-processor.service";
 import { ChainReorgService } from "./chain-reorg.service";
 import { RETRY_POLICY, RetryPolicy } from "./retry-policy";
 import { RunBackfillService } from "./run-backfill.service";
@@ -74,10 +78,14 @@ export class SyncJobRunner
     private readonly transferEventDecoder: Erc20TransferEventDecoder,
     @Inject(RETRY_POLICY)
     private readonly retryPolicy: RetryPolicy,
+    @Inject(SaveTokenMetadataService)
+    private readonly saveTokenMetadata: SaveTokenMetadataService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
     await this.resumeAll();
+    // 지난번에 읽지 못한 토큰 정보를 채운다.
+    void this.saveTokenMetadata.saveMissing();
   }
 
   // 작업 상태는 그대로 둔다. 서버를 다시 켜면 이어서 실행한다.
@@ -104,21 +112,14 @@ export class SyncJobRunner
     jobs.forEach((job) => this.launch(job));
   }
 
-  // 중지를 요청하고, 해당하는 작업 수를 돌려준다.
-  stop(filter: { type: JobType; walletAddress?: string }): number {
-    const matched = [...this.runningJobs.values()].filter(
-      ({ job }) =>
-        job.type === filter.type &&
-        (filter.walletAddress === undefined ||
-          job.walletAddress === filter.walletAddress),
-    );
+  // 중지를 요청한다. 실행 중인 작업이 아니면 false를 돌려준다.
+  stop(jobId: string): boolean {
+    const runningJob = this.runningJobs.get(jobId);
+    if (!runningJob) return false;
 
-    for (const runningJob of matched) {
-      runningJob.stopRequested = true;
-      runningJob.controller.abort();
-    }
-
-    return matched.length;
+    runningJob.stopRequested = true;
+    runningJob.controller.abort();
+    return true;
   }
 
   private launch(job: SyncJob): void {
@@ -142,8 +143,10 @@ export class SyncJobRunner
     let isRetrying = job.status === "RETRYING";
     let attempts = 0;
 
-    const onProgress = async () => {
+    const onProgress: ProgressHandler = async (progress) => {
       attempts = 0;
+      // 토큰 정보는 인덱싱이 기다리지 않게 따로 저장한다.
+      if (progress === "SAVED") void this.saveTokenMetadata.saveMissing();
       if (isRetrying && (await this.tryUpdateStatus(job, "RUNNING"))) {
         isRetrying = false;
       }
@@ -179,7 +182,7 @@ export class SyncJobRunner
   private runOnce(
     job: SyncJob,
     signal: AbortSignal,
-    onProgress: () => Promise<void>,
+    onProgress: ProgressHandler,
   ): Promise<void> {
     const processor = new BlockBatchProcessor(
       new TransferEventService(

@@ -6,6 +6,7 @@ import { BlockReader } from "@/sync/domain/protocol/block-reader.protocol";
 import { IndexedBlockRepository } from "@/sync/domain/repository/indexed-block.repository";
 import { SyncJobRepository } from "@/sync/domain/repository/sync-job.repository";
 import { createSyncJob } from "@/tests/support/sync-job";
+import { SaveTokenMetadataService } from "@/token/application/save-token-metadata.service";
 import { LogReader } from "@/transfer-indexing/domain/protocol/log-reader.protocol";
 import { Erc20TransferEventDecoder } from "@/transfer-indexing/infrastructure/decoder/erc20-transfer-event.decoder";
 
@@ -37,6 +38,7 @@ describe("SyncJobRunner", () => {
   let logReader: jest.Mocked<LogReader>;
   let syncJobRepository: jest.Mocked<SyncJobRepository>;
   let indexedBlockRepository: jest.Mocked<IndexedBlockRepository>;
+  let saveMissing: jest.Mock;
   let runner: SyncJobRunner;
   let logError: jest.SpyInstance;
 
@@ -53,6 +55,7 @@ describe("SyncJobRunner", () => {
       },
       new Erc20TransferEventDecoder(),
       { baseDelayMs, maxDelayMs, maxBackfillAttempts: 3 },
+      { saveMissing } as unknown as SaveTokenMetadataService,
     );
 
   const backfill = (overrides: Partial<NewSyncJob> = {}): NewSyncJob => ({
@@ -100,7 +103,7 @@ describe("SyncJobRunner", () => {
           .filter(({ status }) => status === "RUNNING" || status === "RETRYING")
           .map((job) => ({ ...job })),
       ),
-      findLatest: jest.fn(),
+      findRecent: jest.fn(),
       findLastProcessedBlock: jest.fn(),
     };
     indexedBlockRepository = {
@@ -125,6 +128,7 @@ describe("SyncJobRunner", () => {
       getTransferLogs: jest.fn().mockResolvedValue([]),
       getTransferLogsByBlockHash: jest.fn().mockResolvedValue([]),
     };
+    saveMissing = jest.fn().mockResolvedValue(undefined);
     runner = createRunner();
   });
 
@@ -138,7 +142,7 @@ describe("SyncJobRunner", () => {
       const job = await runner.start(backfill());
 
       await waitUntil(() => statusOf(job.id) === "COMPLETED");
-      await waitUntil(() => runner.stop({ type: JobType.BACKFILL }) === 0);
+      await waitUntil(() => !runner.stop(job.id));
 
       expect(writtenStatuses()).toEqual(["COMPLETED"]);
     });
@@ -226,7 +230,7 @@ describe("SyncJobRunner", () => {
       const job = await runner.start(forwardfill());
       await waitUntil(() => statusOf(job.id) === "RETRYING");
 
-      expect(runner.stop({ type: JobType.FORWARDFILL })).toBe(1);
+      expect(runner.stop(job.id)).toBe(true);
       await waitUntil(() => statusOf(job.id) === "STOPPED");
 
       expect(jobs.get(job.id)!.lastError).toBeNull();
@@ -240,7 +244,7 @@ describe("SyncJobRunner", () => {
         () => syncJobRepository.findById.mock.calls.length > 0,
       );
 
-      runner.stop({ type: JobType.FORWARDFILL });
+      runner.stop(job.id);
       await waitUntil(() => statusOf(job.id) === "STOPPED");
     });
 
@@ -255,10 +259,8 @@ describe("SyncJobRunner", () => {
         ),
       );
 
-      expect(
-        runner.stop({ type: JobType.FORWARDFILL, walletAddress: WALLET_A }),
-      ).toBe(1);
-      expect(runner.stop({ type: JobType.BACKFILL })).toBe(0);
+      expect(runner.stop(jobA.id)).toBe(true);
+      expect(runner.stop("unknown")).toBe(false);
       await waitUntil(() => statusOf(jobA.id) === "STOPPED");
 
       blockReader.getLatestBlockNumber.mockResolvedValue(104n);
@@ -269,6 +271,34 @@ describe("SyncJobRunner", () => {
         "0x104",
         WALLET_B,
       );
+    });
+  });
+
+  describe("토큰 정보 저장", () => {
+    it("블록을 저장하면 부르고, 끝나기를 기다리지 않아야 한다.", async () => {
+      saveMissing.mockReturnValue(new Promise(() => undefined));
+
+      const job = await runner.start(backfill());
+      await waitUntil(() => statusOf(job.id) === "COMPLETED");
+
+      expect(saveMissing).toHaveBeenCalledTimes(1);
+    });
+
+    it("새 블록이 없을 때는 부르지 않아야 한다.", async () => {
+      await runner.start(forwardfill({ startBlock: 104n }));
+      await waitUntil(
+        () => blockReader.getLatestBlockNumber.mock.calls.length > 3,
+      );
+
+      expect(saveMissing).not.toHaveBeenCalled();
+    });
+
+    it("서버가 켜질 때 한 번 부르고 기다리지 않아야 한다.", async () => {
+      saveMissing.mockReturnValue(new Promise(() => undefined));
+
+      await runner.onApplicationBootstrap();
+
+      expect(saveMissing).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -283,7 +313,7 @@ describe("SyncJobRunner", () => {
 
       expect(statusOf(running.id)).toBe("RUNNING");
       expect(syncJobRepository.updateStatus).not.toHaveBeenCalled();
-      expect(runner.stop({ type: JobType.FORWARDFILL })).toBe(0);
+      expect(runner.stop(running.id)).toBe(false);
     });
 
     it("저장 중인 배치가 끝난 뒤에 종료해야 한다.", async () => {
@@ -340,8 +370,7 @@ describe("SyncJobRunner", () => {
 
       expect(job.lastError).toBeNull();
       expect(indexedBlockRepository.saveBatch).toHaveBeenCalledTimes(1);
-      expect(runner.stop({ type: JobType.FORWARDFILL })).toBe(1);
-      expect(runner.stop({ type: JobType.BACKFILL })).toBe(0);
+      expect(runner.stop(job.id)).toBe(true);
     });
   });
 
@@ -380,8 +409,8 @@ describe("SyncJobRunner", () => {
     it("중지 상태를 다시 저장하는 중에 종료하면 바로 끝나야 한다.", async () => {
       runner = createRunner(LONG_DELAY);
       syncJobRepository.updateStatus.mockRejectedValue(new Error("db down"));
-      await runner.start(forwardfill());
-      runner.stop({ type: JobType.FORWARDFILL });
+      const job = await runner.start(forwardfill());
+      runner.stop(job.id);
       await waitUntil(() => writtenStatuses().length === 1);
 
       await runner.onApplicationShutdown();

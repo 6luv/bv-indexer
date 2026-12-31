@@ -20,7 +20,8 @@ export interface SyncJobRepository {
   findById(id: string): Promise<SyncJob | null>;
   // RUNNING, RETRYING인 작업. 서버를 다시 켰을 때 이어 가는 데 쓴다.
   findActive(): Promise<SyncJob[]>;
-  findLatest(type: JobType): Promise<SyncJob | null>;
+  // 실행 중인 작업을 먼저, 그다음 최근에 만든 순서로 돌려준다.
+  findRecent(limit: number): Promise<SyncJob[]>;
   findLastProcessedBlock(
     type: JobType,
     walletAddress: string,

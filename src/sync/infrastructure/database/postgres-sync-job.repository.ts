@@ -23,6 +23,8 @@ function toSyncJob(row: SyncJobRow): SyncJob {
     pollingIntervalMs: row.pollingIntervalMs,
     lastProcessedBlock: row.lastProcessedBlock,
     lastError: row.lastError,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   };
 }
 
@@ -69,12 +71,14 @@ export class PostgresSyncJobRepository implements SyncJobRepository {
     return rows.map(toSyncJob);
   }
 
-  async findLatest(type: JobType): Promise<SyncJob | null> {
-    const row = await prisma.syncJob.findFirst({
-      where: { type },
+  async findRecent(limit: number): Promise<SyncJob[]> {
+    const active = await this.findActive();
+    const finished = await prisma.syncJob.findMany({
+      where: { status: { notIn: ["RUNNING", "RETRYING"] } },
       orderBy: { createdAt: "desc" },
+      take: limit,
     });
-    return row ? toSyncJob(row) : null;
+    return [...active.reverse(), ...finished.map(toSyncJob)].slice(0, limit);
   }
 
   async findLastProcessedBlock(

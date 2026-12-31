@@ -41,7 +41,7 @@ export class RunForwardfillService {
           : currentJob.lastProcessedBlock + 1n;
 
       if (nextBlock > latestBlock) {
-        await onProgress();
+        await onProgress("IDLE");
         await abortableSleep(pollingIntervalMs, signal);
         continue;
       }
@@ -54,7 +54,7 @@ export class RunForwardfillService {
       if (saved === "ROLLED_BACK") continue;
 
       if (saved) {
-        await onProgress();
+        await onProgress("SAVED");
       } else {
         await abortableSleep(pollingIntervalMs, signal);
       }

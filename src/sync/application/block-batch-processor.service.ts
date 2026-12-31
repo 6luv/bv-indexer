@@ -8,7 +8,8 @@ import {
   IndexedBlockRepository,
 } from "../domain/repository/indexed-block.repository";
 
-export type ProgressHandler = () => Promise<void>;
+// SAVED는 블록을 저장했을 때, IDLE은 새 블록이 없을 때 알린다.
+export type ProgressHandler = (progress: "SAVED" | "IDLE") => Promise<void>;
 
 @Injectable()
 export class BlockBatchProcessor {
@@ -49,7 +50,7 @@ export class BlockBatchProcessor {
 
       // 일부만 저장돼도 진행한 것이다. 다음에는 남은 구간만 읽는다.
       if (results.some((r) => r.status === "fulfilled" && r.value)) {
-        await onProgress();
+        await onProgress("SAVED");
       }
 
       const failed = results.find((result) => result.status === "rejected");

@@ -1,6 +1,8 @@
 import { JobType } from "@/shared/types/job-type.enum";
+import { GetSyncJobsService } from "@/sync/application/get-sync-jobs.service";
 import { SyncJobRunner } from "@/sync/application/sync-job-runner.service";
 import { BlockReader } from "@/sync/domain/protocol/block-reader.protocol";
+import { IndexedBlockRepository } from "@/sync/domain/repository/indexed-block.repository";
 import { SyncJobRepository } from "@/sync/domain/repository/sync-job.repository";
 import { SyncController } from "@/sync/entry-point/sync.controller";
 import { createSyncJob } from "@/tests/support/sync-job";
@@ -23,11 +25,12 @@ describe("SyncController", () => {
 
   beforeEach(() => {
     syncJobRunner = {
-      start: jest.fn(),
+      start: jest.fn().mockResolvedValue(createSyncJob()),
       stop: jest.fn(),
     } as unknown as jest.Mocked<SyncJobRunner>;
     syncJobRepository = {
-      findLatest: jest.fn().mockResolvedValue(null),
+      findRecent: jest.fn().mockResolvedValue([]),
+      findById: jest.fn().mockResolvedValue(createSyncJob()),
       findLastProcessedBlock: jest.fn().mockResolvedValue(null),
     } as unknown as jest.Mocked<SyncJobRepository>;
     blockReader = {
@@ -38,6 +41,11 @@ describe("SyncController", () => {
 
     controller = new SyncController(
       syncJobRunner,
+      new GetSyncJobsService(syncJobRepository, {
+        findRanges: jest
+          .fn()
+          .mockResolvedValue([{ fromBlock: 100n, toBlock: 129n }]),
+      } as unknown as IndexedBlockRepository),
       syncJobRepository,
       blockReader,
       {
@@ -50,9 +58,12 @@ describe("SyncController", () => {
   });
 
   it("Backfill 요청이 들어오면 작업을 시작해야 한다.", async () => {
-    await expect(controller.backfill(backfillBody)).resolves.toEqual({
-      ok: true,
-      message: "Backfill started",
+    await expect(controller.backfill(backfillBody)).resolves.toMatchObject({
+      type: JobType.BACKFILL,
+      status: "RUNNING",
+      startBlock: 100,
+      endBlock: 159,
+      progressPercent: 50,
     });
     expect(syncJobRunner.start).toHaveBeenCalledWith({
       type: JobType.BACKFILL,
@@ -70,9 +81,10 @@ describe("SyncController", () => {
     ["잘못된 블록 번호", { startBlock: "abc" }, "startBlock"],
     ["잘못된 지갑 주소", { targetWalletAddress: "hello" }, "targetWalletAddress"],
     ["0인 묶음 크기", { batchSize: 0 }, "batchSize"],
+    ["너무 큰 묶음 크기", { batchSize: 10_001 }, "batchSize"],
   ])("%s 요청은 거절해야 한다.", async (_name, wrong, field) => {
     await expect(
-      controller.backfill({ ...backfillBody, ...wrong }),
+      controller.backfill({ ...backfillBody, ...wrong } as object),
     ).rejects.toMatchObject({ status: 400, response: { field } });
     expect(syncJobRunner.start).not.toHaveBeenCalled();
   });
@@ -103,53 +115,82 @@ describe("SyncController", () => {
     );
   });
 
-  it("지갑을 넣으면 그 지갑의 Forwardfill만 중지해야 한다.", async () => {
-    syncJobRunner.stop.mockReturnValue(1);
+  it("작업을 중지해야 한다.", async () => {
+    syncJobRunner.stop.mockReturnValue(true);
+    const { id } = createSyncJob();
 
-    await controller.stopForwardfill({ targetWalletAddress });
-    await controller.stopForwardfill({});
+    await expect(controller.stopJob(id)).resolves.toMatchObject({ id });
+    expect(syncJobRunner.stop).toHaveBeenCalledWith(id);
+  });
 
-    expect(syncJobRunner.stop).toHaveBeenNthCalledWith(1, {
-      type: JobType.FORWARDFILL,
-      walletAddress: targetWalletAddress,
-    });
-    expect(syncJobRunner.stop).toHaveBeenNthCalledWith(2, {
-      type: JobType.FORWARDFILL,
+  it("없는 작업은 404, 이미 끝난 작업은 409, 잘못된 id는 400으로 거절해야 한다.", async () => {
+    const { id } = createSyncJob();
+    syncJobRunner.stop.mockReturnValue(false);
+    await expect(controller.stopJob(id)).rejects.toMatchObject({ status: 409 });
+
+    syncJobRepository.findById.mockResolvedValue(null);
+    await expect(controller.stopJob(id)).rejects.toMatchObject({ status: 404 });
+    await expect(controller.stopJob("abc")).rejects.toMatchObject({
+      status: 400,
     });
   });
 
-  it("중지할 Forwardfill이 없으면 404로 응답해야 한다.", async () => {
-    syncJobRunner.stop.mockReturnValue(0);
+  it("작업마다 지갑, 진행률, 오류를 보여 줘야 한다.", async () => {
+    syncJobRepository.findRecent.mockResolvedValue([
+      createSyncJob({ status: "RETRYING", lastError: "RPC request failed" }),
+      createSyncJob({
+        type: JobType.FORWARDFILL,
+        endBlock: null,
+        lastProcessedBlock: 1000n,
+      }),
+    ]);
 
-    await expect(controller.stopForwardfill({})).rejects.toMatchObject({
-      status: 404,
+    const { items } = await controller.getJobs();
+
+    expect(items).toMatchObject([
+      {
+        type: JobType.BACKFILL,
+        status: "RETRYING",
+        walletAddress: targetWalletAddress,
+        progressPercent: 50,
+        errorMessage: "RPC request failed",
+      },
+      {
+        type: JobType.FORWARDFILL,
+        lastProcessedBlock: 1000,
+        progressPercent: null,
+        errorMessage: null,
+      },
+    ]);
+  });
+
+  it("RPC 연결과 최신 블록, 저장된 개수를 보여 줘야 한다.", async () => {
+    await expect(controller.getStatus()).resolves.toEqual({
+      rpcConnected: true,
+      latestBlock: 1000,
+      transactionCount: 3,
+      transferCount: 2,
     });
   });
 
-  it("RPC가 끊겨도 저장된 진행 상황을 보여 줘야 한다.", async () => {
+  it("RPC가 끊겨도 저장된 개수를 보여 줘야 한다.", async () => {
     blockReader.getLatestBlockNumber.mockRejectedValue(new Error("down"));
-    syncJobRepository.findLatest.mockImplementation(async (type) =>
-      type === JobType.BACKFILL
-        ? createSyncJob({
-            status: "RETRYING",
-            lastProcessedBlock: 129n,
-            lastError: "RPC request failed",
-          })
-        : null,
-    );
 
     await expect(controller.getStatus()).resolves.toMatchObject({
+      rpcConnected: false,
       latestBlock: null,
-      backfill: {
-        status: "RETRYING",
-        startBlock: 100,
-        endBlock: 159,
-        lastProcessedBlock: 129,
-      },
-      forwardfill: { status: "IDLE", lastProcessedBlock: null },
-      savedTransactionCount: 3,
-      savedTransferEventCount: 2,
-      errorMessage: "RPC request failed",
+      transferCount: 2,
     });
+  });
+
+  it("RPC가 응답하지 않으면 3초만 기다려야 한다.", async () => {
+    jest.useFakeTimers();
+    blockReader.getLatestBlockNumber.mockReturnValue(new Promise(() => {}));
+
+    const status = controller.getStatus();
+    await jest.advanceTimersByTimeAsync(3000);
+
+    await expect(status).resolves.toMatchObject({ rpcConnected: false });
+    jest.useRealTimers();
   });
 });

@@ -83,7 +83,7 @@ describe("RunForwardfillService", () => {
       103n,
       headerOf(101n),
     );
-    expect(onProgress).toHaveBeenCalledTimes(3);
+    expect(onProgress.mock.calls).toEqual([["SAVED"], ["SAVED"], ["SAVED"]]);
   });
 
   it("확정된 블록은 100개씩 읽고 그다음부터 하나씩 처리해야 한다.", async () => {
@@ -152,7 +152,7 @@ describe("RunForwardfillService", () => {
 
     await run();
 
-    expect(onProgress).toHaveBeenCalledTimes(1);
+    expect(onProgress.mock.calls).toEqual([["IDLE"]]);
     expect(processor.processBlock).not.toHaveBeenCalled();
   });
 

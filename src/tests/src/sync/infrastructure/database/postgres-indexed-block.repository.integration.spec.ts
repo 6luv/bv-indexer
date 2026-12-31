@@ -154,7 +154,7 @@ describe("읽은 구간과 작업 저장", () => {
     expect(await blocks.findRanges(wallet)).toEqual([
       { fromBlock: 0n, toBlock: 199n },
     ]);
-    expect((await jobs.findLatest(JobType.BACKFILL))?.lastProcessedBlock).toBe(
+    expect((await jobs.findById(job.id))?.lastProcessedBlock).toBe(
       199n,
     );
   });
@@ -164,11 +164,11 @@ describe("읽은 구간과 작업 저장", () => {
 
     await blocks.saveBatch(job, batch(110n, 119n));
     expect(
-      (await jobs.findLatest(JobType.BACKFILL))?.lastProcessedBlock,
+      (await jobs.findById(job.id))?.lastProcessedBlock,
     ).toBeNull();
 
     await blocks.saveBatch(job, batch(100n, 109n));
-    expect((await jobs.findLatest(JobType.BACKFILL))?.lastProcessedBlock).toBe(
+    expect((await jobs.findById(job.id))?.lastProcessedBlock).toBe(
       119n,
     );
   });

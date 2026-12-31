@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module";
+import { setupApiDocs } from "./shared/api-docs";
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -10,6 +11,8 @@ async function bootstrap() {
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
   });
+
+  setupApiDocs(app);
 
   // 서버를 끌 때 저장하던 묶음을 마치고, 다시 켜면 이어서 실행한다.
   app.enableShutdownHooks();
