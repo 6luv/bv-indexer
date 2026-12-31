@@ -6,6 +6,8 @@ const tsJestTransformCfg = createDefaultPreset({ transpilation: true }).transfor
 /** @type {import("jest").Config} **/
 module.exports = {
   testEnvironment: "node",
+  // dashboard의 화면 테스트는 Playwright로 실행한다.
+  roots: ["<rootDir>/src"],
 
   transform: {
     ...tsJestTransformCfg,

@@ -1,0 +1,162 @@
+import { type FormEvent, useEffect, useState } from "react";
+import { api, ApiError, type JobType } from "./api";
+import { Choice } from "./Choice";
+import { Field } from "./Field";
+import { isAddress, toErrorText } from "./format";
+
+const TYPES = [
+  ["BACKFILL", "과거 수집"],
+  ["FORWARDFILL", "새 블록 확인"],
+] as const;
+
+// 최신 블록 가까이는 아직 바뀔 수 있어서 읽지 못한다. 여유를 두고 채워 둔다.
+const UNFINALIZED_BLOCKS = 100;
+const DEFAULT_BLOCK_COUNT = 1000;
+
+type Errors = { wallet?: string; start?: string; end?: string; form?: string };
+
+const FIELDS: Record<string, keyof Errors> = {
+  targetWalletAddress: "wallet",
+  startBlock: "start",
+  endBlock: "end",
+};
+
+const cleanNumber = (value: string) => value.replace(/[\s,]/g, "");
+
+function validate(
+  type: JobType,
+  wallet: string,
+  start: string,
+  end: string,
+): Errors {
+  const errors: Errors = {};
+  if (!isAddress(wallet)) {
+    errors.wallet = "0x로 시작하는 42자리 지갑 주소를 넣어 주세요.";
+  }
+  if (type === "BACKFILL") {
+    if (!/^\d+$/.test(start)) errors.start = "블록 번호를 숫자로 넣어 주세요.";
+    if (!/^\d+$/.test(end)) errors.end = "블록 번호를 숫자로 넣어 주세요.";
+    if (!errors.start && !errors.end && BigInt(start) > BigInt(end)) {
+      errors.start = "시작 블록은 끝 블록보다 클 수 없습니다.";
+    }
+  }
+  return errors;
+}
+
+type StartFormProps = {
+  latestBlock: number | null;
+  onStarted: (walletAddress: string) => Promise<void>;
+};
+
+export function StartForm({ latestBlock, onStarted }: StartFormProps) {
+  const [type, setType] = useState<JobType>("BACKFILL");
+  const [wallet, setWallet] = useState("");
+  // 직접 고치기 전에는 null이고, 최근 블록으로 채워 둔 값을 쓴다.
+  const [startInput, setStart] = useState<string | null>(null);
+  const [endInput, setEnd] = useState<string | null>(null);
+  const [defaultEnd, setDefaultEnd] = useState<number | null>(null);
+  const [errors, setErrors] = useState<Errors>({});
+  const [isSubmitting, setSubmitting] = useState(false);
+
+  // 입력하는 동안 값이 바뀌지 않게 처음 받은 최신 블록만 쓴다.
+  useEffect(() => {
+    if (latestBlock === null) return;
+    setDefaultEnd(
+      (current) => current ?? Math.max(0, latestBlock - UNFINALIZED_BLOCKS),
+    );
+  }, [latestBlock]);
+
+  const start =
+    startInput ??
+    (defaultEnd === null
+      ? ""
+      : String(Math.max(0, defaultEnd - DEFAULT_BLOCK_COUNT + 1)));
+  const end = endInput ?? (defaultEnd === null ? "" : String(defaultEnd));
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const address = wallet.trim();
+    const startBlock = cleanNumber(start);
+    const endBlock = cleanNumber(end);
+
+    const invalid = validate(type, address, startBlock, endBlock);
+    setErrors(invalid);
+    if (Object.keys(invalid).length > 0) return;
+
+    setSubmitting(true);
+    try {
+      const job =
+        type === "BACKFILL"
+          ? await api.startBackfill(address, startBlock, endBlock)
+          : await api.startForwardfill(address);
+      await onStarted(job.walletAddress);
+    } catch (error) {
+      const field =
+        error instanceof ApiError && error.field ? FIELDS[error.field] : null;
+      setErrors({ [field ?? "form"]: toErrorText(error) });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <section aria-labelledby="start-title">
+      <h2 id="start-title">수집 시작</h2>
+      <form
+        className={`panel start-form ${type === "BACKFILL" ? "with-range" : ""}`}
+        onSubmit={submit}
+        noValidate
+      >
+        <Field
+          label="지갑 주소"
+          placeholder="0x"
+          className="mono"
+          value={wallet}
+          error={errors.wallet}
+          onChange={(event) => setWallet(event.target.value)}
+        />
+        <Choice
+          label="수집 방법"
+          name="job-type"
+          options={TYPES}
+          value={type}
+          onChange={(next) => {
+            setType(next);
+            setErrors({});
+          }}
+        />
+        <p className="hint">
+          {type === "BACKFILL"
+            ? "정한 블록 범위에서 아직 읽지 않은 전송을 모읍니다."
+            : "최신 블록부터 새로 생기는 전송을 계속 모읍니다. 하던 지갑은 이어서 읽습니다."}
+        </p>
+        {type === "BACKFILL" && (
+          <div className="block-range">
+            <Field
+              label="시작 블록"
+              inputMode="numeric"
+              value={start}
+              error={errors.start}
+              onChange={(event) => setStart(event.target.value)}
+            />
+            <Field
+              label="끝 블록"
+              inputMode="numeric"
+              value={end}
+              error={errors.end}
+              onChange={(event) => setEnd(event.target.value)}
+            />
+          </div>
+        )}
+        <button type="submit" className="primary" disabled={isSubmitting}>
+          시작
+        </button>
+        {errors.form && (
+          <p className="field-error form-error" role="alert">
+            {errors.form}
+          </p>
+        )}
+      </form>
+    </section>
+  );
+}

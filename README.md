@@ -102,7 +102,19 @@ npm run dev
 curl http://127.0.0.1:3001/api/indexer/status
 ```
 
-### 4. 테스트
+### 4. 대시보드 실행
+
+서버를 켜 둔 채 새 터미널에서 실행하고, http://127.0.0.1:5173 을 엽니다.
+
+```shell
+cd dashboard
+npm install
+npm run dev
+```
+
+지갑 주소와 블록 범위를 넣으면 수집을 시작합니다. API 문서는 http://127.0.0.1:3001/docs 에 있습니다.
+
+### 5. 테스트
 
 ```shell
 npm test

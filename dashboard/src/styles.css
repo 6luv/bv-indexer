@@ -1,0 +1,591 @@
+:root {
+  --text: #212529;
+  --muted: #5c6670;
+  --line: #e2e6ea;
+  --field-line: #c3cad1;
+  --surface: #ffffff;
+  --page: #f8f9fb;
+  --accent: #066a9c;
+  --ok: #00796b;
+  --warn: #9a6700;
+  --bad: #c2271f;
+  color: var(--text);
+  background: var(--page);
+  font:
+    14.5px/1.55 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+    "Malgun Gothic", sans-serif;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+}
+
+.header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.header-inner,
+main {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.header-inner {
+  min-height: 64px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 24px;
+  padding-block: 12px;
+}
+
+h1 {
+  font-size: 18px;
+}
+
+h2 {
+  font-size: 18px;
+  line-height: 1.4;
+  margin-bottom: 12px;
+}
+
+main {
+  padding-block: 32px 72px;
+  display: grid;
+  gap: 32px;
+}
+
+section {
+  min-width: 0;
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 20px rgb(189 197 209 / 20%);
+}
+
+.connection,
+.job-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.latest-block {
+  color: var(--muted);
+  margin-left: 8px;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--muted);
+}
+
+.dot-ok {
+  background: var(--ok);
+}
+
+.dot-done {
+  background: var(--accent);
+}
+
+.dot-warn {
+  background: var(--warn);
+}
+
+.dot-bad {
+  background: var(--bad);
+}
+
+.banner {
+  padding: 12px 16px;
+  border: 1px solid #e3c77a;
+  border-radius: 8px;
+  background: #fff8e1;
+}
+
+.start-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 16px;
+  padding: 20px;
+}
+
+.with-range .hint,
+.form-error {
+  grid-column: 1 / -1;
+}
+
+/* 버튼을 입력 칸과 같은 높이에 맞춘다. */
+.with-range .primary {
+  margin-top: 28px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-width: 0;
+}
+
+label,
+legend {
+  font-size: 14px;
+  font-weight: 600;
+  padding: 0;
+}
+
+input:not([type="radio"]),
+select {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+input::placeholder {
+  color: #6e7781;
+}
+
+input[aria-invalid] {
+  border-color: var(--bad);
+}
+
+.mono,
+input.mono,
+select.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 14px;
+}
+
+:focus-visible,
+.choice input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.field-error {
+  color: var(--bad);
+  font-size: 14px;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.block-range {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.choice {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.choice-options {
+  display: inline-flex;
+  margin-top: 6px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+}
+
+.choice label {
+  position: relative;
+  cursor: pointer;
+}
+
+.choice input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.choice span {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 5px;
+  color: var(--muted);
+}
+
+.choice input:checked + span {
+  background: var(--text);
+  color: #fff;
+}
+
+button {
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: var(--page);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+button.primary {
+  height: 42px;
+  min-width: 104px;
+  justify-self: end;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+button.primary:hover:not(:disabled) {
+  background: #05567f;
+}
+
+button.more {
+  width: 100%;
+  height: 48px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 12px 12px;
+  color: var(--accent);
+}
+
+.empty {
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.jobs {
+  list-style: none;
+}
+
+.job {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) 112px 76px;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 16px 20px;
+}
+
+/* 끝난 작업은 중지 버튼이 없다. */
+.job-status:last-child {
+  grid-column: 3 / -1;
+}
+
+.job + .job {
+  border-top: 1px solid var(--line);
+}
+
+.job-title {
+  display: grid;
+  font-variant-numeric: tabular-nums;
+}
+
+.job-title span {
+  color: var(--muted);
+}
+
+.job-detail {
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress span {
+  min-width: 40px;
+}
+
+.progress-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: #e4e9ee;
+  overflow: hidden;
+}
+
+.progress-track div {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.list-error {
+  padding: 12px 20px;
+  color: var(--bad);
+  border-bottom: 1px solid var(--line);
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+th {
+  text-align: left;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+th,
+td {
+  padding: 12px 10px;
+}
+
+th:first-child,
+td:first-child {
+  padding-left: 20px;
+}
+
+th:last-child,
+td:last-child {
+  padding-right: 20px;
+}
+
+tbody tr {
+  border-top: 1px solid var(--line);
+}
+
+tbody tr:hover {
+  background: var(--page);
+}
+
+.hash,
+.block,
+.age,
+.address,
+.direction {
+  white-space: nowrap;
+}
+
+.amount,
+.token {
+  overflow-wrap: anywhere;
+}
+
+.amount {
+  min-width: 120px;
+}
+
+.token {
+  min-width: 110px;
+}
+
+.badge {
+  display: inline-block;
+  min-width: 52px;
+  padding: 2px 8px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  background: var(--page);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.badge-sent {
+  color: #8a5700;
+  border-color: #ecd59b;
+  background: #fff8e6;
+}
+
+.badge-received {
+  color: var(--ok);
+  border-color: #a9d9d1;
+  background: #ebf8f5;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+/* 좁은 화면에서는 표를 한 건씩 세로로 보여 준다. */
+@media (max-width: 960px) {
+  .header-inner,
+  main {
+    padding-inline: 16px;
+  }
+
+  /* 16px보다 작으면 iOS가 입력할 때 화면을 확대한다. */
+  input:not([type="radio"]),
+  select,
+  input.mono,
+  select.mono {
+    font-size: 16px;
+  }
+
+  .start-form,
+  .filters {
+    padding: 16px;
+  }
+
+  .start-form,
+  .filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  button.primary,
+  .with-range .primary {
+    justify-self: stretch;
+    margin-top: 0;
+  }
+
+  .job {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 16px;
+  }
+
+  .job-title,
+  .job-main {
+    grid-column: 1 / -1;
+  }
+
+  .job-title {
+    display: flex;
+    gap: 10px;
+  }
+
+  .job-status:last-child {
+    grid-column: 1 / -1;
+  }
+
+  thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  table,
+  tbody {
+    display: block;
+  }
+
+  tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 6px 10px;
+    padding: 14px 16px;
+  }
+
+  tbody tr:first-child {
+    border-top: 0;
+  }
+
+  tbody td,
+  tbody td:first-child,
+  tbody td:last-child {
+    padding: 0;
+    min-width: 0;
+  }
+
+  .direction {
+    grid-area: 1 / 1;
+  }
+
+  .amount {
+    grid-area: 1 / 2;
+    text-align: right;
+  }
+
+  .token {
+    grid-area: 1 / 3;
+    max-width: 110px;
+  }
+
+  /* 상대 주소만 보여 준다. 방향은 라벨로 알 수 있다. */
+  .mine,
+  .block {
+    display: none;
+  }
+
+  .address {
+    grid-area: 2 / 1 / 3 / 3;
+  }
+
+  .hash {
+    grid-area: 3 / 1 / 4 / 3;
+  }
+
+  .age {
+    grid-area: 3 / 2 / 4 / 4;
+    text-align: right;
+    color: var(--muted);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

@@ -1,0 +1,118 @@
+export type JobType = "BACKFILL" | "FORWARDFILL";
+export type JobStatus =
+  | "RUNNING"
+  | "RETRYING"
+  | "STOPPED"
+  | "COMPLETED"
+  | "FAILED";
+
+export type Job = {
+  id: string;
+  type: JobType;
+  status: JobStatus;
+  walletAddress: string;
+  startBlock: number;
+  endBlock: number | null;
+  lastProcessedBlock: number | null;
+  progressPercent: number | null;
+  errorMessage: string | null;
+};
+
+export type IndexerStatus = {
+  rpcConnected: boolean;
+  latestBlock: number | null;
+  transactionCount: number;
+  transferCount: number;
+};
+
+export type Transfer = {
+  transactionHash: string;
+  logIndex: number;
+  blockNumber: number;
+  timestamp: string;
+  direction: "SENT" | "RECEIVED" | "SELF";
+  fromAddress: string;
+  toAddress: string;
+  value: string;
+  token: {
+    address: string;
+    name: string | null;
+    symbol: string | null;
+    decimals: number | null;
+  };
+};
+
+export type TransferPage = { items: Transfer[]; nextCursor: string | null };
+export type Wallet = { address: string };
+
+export type TransferQuery = {
+  wallet: string;
+  token: string;
+  direction: "all" | "sent" | "received";
+};
+
+// 서버에 연결하지 못하면 code가 SERVER_UNREACHABLE이다.
+export class ApiError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly field: string | null = null,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, init);
+  } catch (error) {
+    if (init?.signal?.aborted) throw error;
+    throw new ApiError("SERVER_UNREACHABLE", "Server is unreachable");
+  }
+
+  const body = await response.json().catch(() => null);
+  if (response.ok && body) return body as T;
+  // API 서버가 꺼져 있으면 개발 서버가 JSON이 아닌 오류로 답한다.
+  throw new ApiError(
+    body?.code ?? "SERVER_UNREACHABLE",
+    body?.message ?? "Server is unreachable",
+    body?.field ?? null,
+  );
+}
+
+const post = <T>(path: string, body: object = {}) =>
+  request<T>(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+export const api = {
+  getStatus: () => request<IndexerStatus>("/indexer/status"),
+  getJobs: () => request<{ items: Job[] }>("/indexer/jobs"),
+  getWallets: () => request<{ items: Wallet[] }>("/wallets"),
+  startBackfill: (
+    targetWalletAddress: string,
+    startBlock: string,
+    endBlock: string,
+  ) =>
+    post<Job>("/indexer/backfill", {
+      targetWalletAddress,
+      startBlock,
+      endBlock,
+    }),
+  startForwardfill: (targetWalletAddress: string) =>
+    post<Job>("/indexer/forwardfill", { targetWalletAddress }),
+  stopJob: (id: string) => post<Job>(`/indexer/jobs/${id}/stop`),
+  getTransfers: (
+    { wallet, token, direction }: TransferQuery,
+    cursor: string | null,
+    signal: AbortSignal,
+  ) => {
+    const params = new URLSearchParams({ wallet, direction });
+    if (token) params.set("token", token);
+    if (cursor) params.set("cursor", cursor);
+    return request<TransferPage>(`/transfers?${params}`, { signal });
+  },
+};
