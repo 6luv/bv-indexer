@@ -84,8 +84,8 @@ cp .env.example .env
 | 이름 | 설명 |
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL 주소 |
-| `INFURA_API_KEY` | Sepolia RPC를 호출할 Infura API 키 |
-| `RPC_URL` | Infura 대신 쓸 RPC 주소 (선택) |
+| `INFURA_API_KEY` | `RPC_URL`이 비어 있을 때 쓸 Infura API 키 |
+| `RPC_URL` | 메인넷 RPC 주소. 쉼표로 여러 개를 넣으면 앞에서부터 쓰고, 막히면 다음 주소로 넘어감 |
 | `HOST`, `PORT` | 서버 주소. 기본값은 `127.0.0.1:3001` |
 
 ### 2. DB 준비

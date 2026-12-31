@@ -7,35 +7,35 @@ import {
   decodeAbiParameters,
   decodeFunctionResult,
   encodeFunctionData,
+  fallback,
   getAddress,
   Hash,
   Hex,
   hexToString,
   http,
+  HttpTransportConfig,
   Log as ViemLog,
   multicall3Abi,
   parseAbiItem,
   RpcRequestError,
   size,
   toFunctionSelector,
+  Transport,
 } from "viem";
-import { sepolia } from "viem/chains";
+import { mainnet } from "viem/chains";
 import { BlockHeader } from "@/sync/domain/model/block-header";
 import { TokenMetadata } from "@/token/domain/model/token";
 import { Log } from "@/transfer-indexing/domain/model/log";
 import { Transaction } from "@/transfer-indexing/domain/model/transaction";
 import { BlockchainClient } from "../domain/protocol/blockchain-client.protocol";
+import { getRpcUrls } from "./rpc-urls";
 
-function getRpcUrl(): string {
-  if (process.env.RPC_URL) return process.env.RPC_URL;
-
-  const infuraApiKey = process.env.INFURA_API_KEY;
-
-  if (!infuraApiKey) {
+function requireRpcUrls(): string[] {
+  const urls = getRpcUrls();
+  if (urls.length === 0) {
     throw new Error("INFURA_API_KEY or RPC_URL is required");
   }
-
-  return `https://sepolia.infura.io/v3/${infuraApiKey}`;
+  return urls;
 }
 
 const transferEvent = parseAbiItem(
@@ -44,12 +44,18 @@ const transferEvent = parseAbiItem(
 
 type TransferLog = ViemLog<bigint, number, false, typeof transferEvent, true>;
 
-const BLOCK_RANGE_ERROR = /block range|specify an address/i;
+const BLOCK_RANGE_ERROR =
+  /blocks? range|ranges over \d+ blocks|specify an address/i;
+// 노드가 아직 끝 블록을 받지 못했다는 뜻이라 범위를 나눠도 소용없다.
+const BEYOND_HEAD_ERROR = /beyond current head/i;
 const RESULT_COUNT_ERROR = /more than \d+ results|response size/i;
 
-function matchesRpcError(error: unknown, pattern: RegExp): boolean {
-  if (!(error instanceof BaseError)) return false;
-  return pattern.test(error.details ?? "");
+// 자세한 이유를 message 대신 data에 넣는 노드도 있다.
+function getRpcErrorText(error: unknown): string {
+  if (!(error instanceof BaseError)) return "";
+  const rpcError = error.walk((cause) => cause instanceof RpcRequestError);
+  const data = rpcError instanceof RpcRequestError ? rpcError.data : undefined;
+  return `${error.details ?? ""} ${typeof data === "string" ? data : ""}`;
 }
 
 // 노드마다 오류 코드가 달라서 문구로도 확인한다.
@@ -116,25 +122,52 @@ function decodeOrNull<T>(decode: (data: Hex) => T, data: Hex): T | null {
   }
 }
 
+const BATCH_OPTIONS = { batch: { batchSize: 10, wait: 10 } };
+
+// 주소가 여러 개면 앞 주소가 실패했을 때 기다리지 않고 다음 주소로 보낸다.
+// 컨트랙트가 거절한 요청은 어느 노드에서나 같으므로 다시 보내지 않는다.
+function createTransport(
+  urls: string[],
+  options?: HttpTransportConfig,
+): Transport {
+  const transports = urls.map((url) => http(url, options));
+  return transports.length === 1
+    ? transports[0]!
+    : fallback(transports, { shouldThrow: isContractError });
+}
+
+// 허용하는 블록 범위가 노드마다 달라서 따로 기억한다.
+function createLogNode(url: string, retryCount?: number) {
+  return {
+    client: createPublicClient({
+      chain: mainnet,
+      transport: http(url, { ...BATCH_OPTIONS, retryCount }),
+    }),
+    maxBlockRange: null as bigint | null,
+  };
+}
+
+type LogNode = ReturnType<typeof createLogNode>;
+
 @Injectable()
 export class ViemBlockchainClient implements BlockchainClient {
-  private maxBlockRange: bigint | null = null;
+  private readonly rpcUrls = requireRpcUrls();
 
   private readonly client = createPublicClient({
-    chain: sepolia,
-    transport: http(getRpcUrl(), {
-      batch: {
-        batchSize: 10,
-        wait: 10,
-      },
-    }),
+    chain: mainnet,
+    transport: createTransport(this.rpcUrls, BATCH_OPTIONS),
   });
 
   // 토큰 컨트랙트가 느리게 답해도 인덱싱 요청이 같은 묶음에서 기다리지 않게 따로 보낸다.
   private readonly tokenClient = createPublicClient({
-    chain: sepolia,
-    transport: http(getRpcUrl()),
+    chain: mainnet,
+    transport: createTransport(this.rpcUrls),
   });
+
+  // 블록 범위의 로그는 한 노드에서 모두 읽는다. 다음 노드가 있으면 같은 노드에 다시 시도하지 않는다.
+  private readonly logNodes = this.rpcUrls.map((url) =>
+    createLogNode(url, this.rpcUrls.length > 1 ? 0 : undefined),
+  );
 
   async getLatestBlockNumber(): Promise<bigint> {
     // viem이 몇 초 동안 이전 번호를 돌려주지 않게 캐시를 끈다.
@@ -160,11 +193,62 @@ export class ViemBlockchainClient implements BlockchainClient {
     walletAddress: string,
   ): Promise<Log[]> {
     const wallet = getAddress(walletAddress);
-    const [sent, received] = await Promise.all([
-      this.fetchTransferLogs(fromBlock, toBlock, { from: wallet }),
-      this.fetchTransferLogs(fromBlock, toBlock, { to: wallet }),
-    ]);
-    return this.toLogs([...sent, ...received]);
+    const blockCount = toBlock - fromBlock + 1n;
+    const isNarrow = ({ maxBlockRange }: LogNode) =>
+      maxBlockRange !== null && maxBlockRange < blockCount;
+    let lastError: unknown;
+
+    const read = async (node: LogNode, splitRange: boolean) => {
+      try {
+        const [sent, received] = await Promise.all([
+          this.fetchTransferLogs(
+            node,
+            fromBlock,
+            toBlock,
+            { from: wallet },
+            splitRange,
+          ),
+          this.fetchTransferLogs(
+            node,
+            fromBlock,
+            toBlock,
+            { to: wallet },
+            splitRange,
+          ),
+          this.assertHasBlock(node, toBlock),
+        ]);
+        return await this.toLogs([...sent, ...received]);
+      } catch (error) {
+        lastError = error;
+        return null;
+      }
+    };
+
+    // 범위를 한 번에 읽을 수 있는 노드를 먼저 쓴다.
+    for (const node of this.logNodes) {
+      const logs = isNarrow(node) ? null : await read(node, false);
+      if (logs) return logs;
+    }
+
+    // 모두 안 되면 좁은 범위만 허용하는 노드에서 나눠 읽는다.
+    const narrowNodes = this.logNodes
+      .filter(isNarrow)
+      .sort((a, b) => Number(b.maxBlockRange! - a.maxBlockRange!));
+    for (const node of narrowNodes) {
+      const logs = await read(node, true);
+      if (logs) return logs;
+    }
+
+    throw lastError;
+  }
+
+  // 뒤처진 노드는 아직 없는 블록의 로그를 오류 없이 빈 목록으로 돌려주기도 한다.
+  // 확정 블록 번호를 다른 노드에서 받았을 수 있으므로, 로그를 읽는 노드에도 그 블록이 있는지 확인한다.
+  private async assertHasBlock(
+    { client }: LogNode,
+    blockNumber: bigint,
+  ): Promise<void> {
+    if (this.logNodes.length > 1) await client.getBlock({ blockNumber });
   }
 
   async getTransferLogsByBlockHash(
@@ -218,12 +302,14 @@ export class ViemBlockchainClient implements BlockchainClient {
   // RPC가 범위가 넓다고 거절하면 반으로 나눠서 다시 요청한다.
   // 허용된 크기를 기억해서 다음부터는 거절될 요청을 보내지 않는다.
   private async fetchTransferLogs(
+    node: LogNode,
     fromBlock: bigint,
     toBlock: bigint,
     args: { from: Address } | { to: Address },
+    splitRange: boolean,
   ): Promise<TransferLog[]> {
     const request = () =>
-      this.client.getLogs({
+      node.client.getLogs({
         fromBlock,
         toBlock,
         event: transferEvent,
@@ -233,23 +319,39 @@ export class ViemBlockchainClient implements BlockchainClient {
 
     const blockCount = toBlock - fromBlock + 1n;
 
-    if (this.maxBlockRange === null || blockCount <= this.maxBlockRange) {
+    if (node.maxBlockRange === null || blockCount <= node.maxBlockRange) {
       try {
         return await request();
       } catch (error) {
         if (blockCount === 1n) throw error;
 
-        if (matchesRpcError(error, BLOCK_RANGE_ERROR)) {
-          this.maxBlockRange = (blockCount + 1n) / 2n;
-        } else if (!matchesRpcError(error, RESULT_COUNT_ERROR)) {
-          throw error;
+        const text = getRpcErrorText(error);
+        if (BEYOND_HEAD_ERROR.test(text)) throw error;
+
+        // 로그가 많다는 오류는 이 범위만의 문제라서 기억하지 않는다.
+        if (!RESULT_COUNT_ERROR.test(text)) {
+          if (!BLOCK_RANGE_ERROR.test(text)) throw error;
+          node.maxBlockRange = (blockCount + 1n) / 2n;
+          if (!splitRange) throw error;
         }
       }
     }
 
     const middle = (fromBlock + toBlock) / 2n;
-    const left = await this.fetchTransferLogs(fromBlock, middle, args);
-    const right = await this.fetchTransferLogs(middle + 1n, toBlock, args);
+    const left = await this.fetchTransferLogs(
+      node,
+      fromBlock,
+      middle,
+      args,
+      splitRange,
+    );
+    const right = await this.fetchTransferLogs(
+      node,
+      middle + 1n,
+      toBlock,
+      args,
+      splitRange,
+    );
     return [...left, ...right];
   }
 
@@ -353,7 +455,7 @@ export class ViemBlockchainClient implements BlockchainClient {
     tokenAddresses: string[],
   ): Promise<Map<string, TokenMetadata>> {
     const response = await this.callContract(
-      sepolia.contracts.multicall3.address,
+      mainnet.contracts.multicall3.address,
       encodeFunctionData({
         abi: multicall3Abi,
         functionName: "aggregate3",

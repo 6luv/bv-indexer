@@ -85,26 +85,6 @@ describe("토큰 정보 조회", () => {
     expect(await read()).toEqual(EMPTY);
   });
 
-  it.each([
-    [-32000, "header not found"],
-    [-32005, "daily request count exceeded"],
-    [-32603, "internal error"],
-    [429, "too many requests"],
-  ])("RPC 오류(%s %s)는 에러가 발생해야 한다.", async (code, message) => {
-    rpc.callResponse = { error: { code, message } };
-
-    await expect(read()).rejects.toThrow();
-  });
-
-  it("RPC에 연결할 수 없으면 에러가 발생해야 한다.", async () => {
-    await rpc.stop();
-    try {
-      await expect(read()).rejects.toThrow("HTTP request failed");
-    } finally {
-      await rpc.start();
-    }
-  });
-
   it("컨트랙트가 정한 외부 주소로 요청하지 않아야 한다.", async () => {
     const error = {
       code: 3,
@@ -200,5 +180,27 @@ describe("토큰 정보 조회", () => {
       expect(name).toBe("a" + "😀".repeat(99));
       expect(symbol).toBe("a" + "😀".repeat(29));
     });
+  });
+
+  // 값 하나가 실패해도 나머지 요청은 뒤에서 다시 시도한다.
+  // 요청 수를 세는 테스트에 섞이지 않게 마지막에 실행한다.
+  it.each([
+    [-32000, "header not found"],
+    [-32005, "daily request count exceeded"],
+    [-32603, "internal error"],
+    [429, "too many requests"],
+  ])("RPC 오류(%s %s)는 에러가 발생해야 한다.", async (code, message) => {
+    rpc.callResponse = { error: { code, message } };
+
+    await expect(read()).rejects.toThrow();
+  });
+
+  it("RPC에 연결할 수 없으면 에러가 발생해야 한다.", async () => {
+    await rpc.stop();
+    try {
+      await expect(read()).rejects.toThrow("HTTP request failed");
+    } finally {
+      await rpc.start();
+    }
   });
 });

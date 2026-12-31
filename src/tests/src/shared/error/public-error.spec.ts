@@ -132,10 +132,21 @@ describe("비밀 값 가리기", () => {
     );
   });
 
+  it("RPC 주소가 여러 개면 모두 가린다.", () => {
+    process.env.RPC_URL =
+      "https://a.test/first-secret, https://b.test/?key=second-secret,https://c.test";
+    expect(
+      redactSecrets(
+        "https://a.test/first-secret b.test:443 https://c.test/x first-secret second-secret",
+      ),
+    ).toBe("[REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED]");
+    expect(redactSecrets(process.env.RPC_URL)).not.toMatch(/test|secret/);
+  });
+
   it("Infura 키와 그 주소를 가린다.", () => {
     process.env.INFURA_API_KEY = "abc123";
     expect(
-      redactSecrets("key abc123, https://sepolia.infura.io/v3/abc123"),
+      redactSecrets("key abc123, https://mainnet.infura.io/v3/abc123"),
     ).toBe("key [REDACTED], [REDACTED]");
   });
 

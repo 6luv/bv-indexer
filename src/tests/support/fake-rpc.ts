@@ -8,7 +8,7 @@ import {
   multicall3Abi,
   toFunctionSelector,
 } from "viem";
-import { sepolia } from "viem/chains";
+import { mainnet } from "viem/chains";
 
 const TRANSFER_TOPIC =
   "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
@@ -31,12 +31,16 @@ const hex = (value: number | bigint) => "0x" + value.toString(16);
 const word = (value: string) => "0x" + value.slice(2).padStart(64, "0");
 const FORK_SIZE = 1_000_000_000;
 
-// 정해 둔 전송 기록을 돌려주는 Sepolia RPC 대역
+// 정해 둔 전송 기록을 돌려주는 이더리움 RPC 대역
 export class FakeRpc {
   latestBlock = 1000;
   finalizedBlock = 1000;
   transfers: Transfer[] = [];
   maxBlockRange = Infinity;
+  rangeError: { code: number; message: string; data?: string | undefined } = {
+    code: -32005,
+    message: "query exceeds max block range",
+  };
   failingBlock: number | null = null;
   omitBlockTimestamp = false;
   // 소문자 토큰 주소별 정보. 없는 토큰이나 값은 실행이 거절된다.
@@ -46,6 +50,12 @@ export class FakeRpc {
     | { result: string }
     | { error: { code: number; message: string } }
     | null = null;
+  // 켜면 모든 요청을 HTTP 429로 거절한다.
+  rateLimited = false;
+  // 정해 두면 블록 범위로 로그를 찾는 요청을 이 오류로 거절한다.
+  logError: { code: number; message: string } | null = null;
+  // 받은 HTTP 요청 수
+  requestCount = 0;
   // 받은 eth_call 요청 수
   callCount = 0;
   // 실제로 로그를 돌려준 블록 범위
@@ -60,6 +70,12 @@ export class FakeRpc {
       let body = "";
       request.on("data", (chunk) => (body += chunk));
       request.on("end", () => {
+        this.requestCount += 1;
+        if (this.rateLimited) {
+          response.writeHead(429, { "retry-after": "30" });
+          response.end("Rate limiting threshold exceeded");
+          return;
+        }
         const parsed = JSON.parse(body);
         const result = Array.isArray(parsed)
           ? parsed.map((item) => this.handle(item))
@@ -90,6 +106,9 @@ export class FakeRpc {
     this.omitBlockTimestamp = false;
     this.tokens = {};
     this.callResponse = null;
+    this.rateLimited = false;
+    this.logError = null;
+    this.requestCount = 0;
     this.callCount = 0;
     this.readRanges = [];
   }
@@ -135,7 +154,7 @@ export class FakeRpc {
           return { jsonrpc: "2.0", id, ...this.callResponse };
         }
         const { to, data } = params[0];
-        if (to === sepolia.contracts.multicall3.address) {
+        if (to === mainnet.contracts.multicall3.address) {
           return ok(this.callMany(data));
         }
         const result = this.callToken(this.tokens[to.toLowerCase()], data);
@@ -148,11 +167,14 @@ export class FakeRpc {
         if (blockHash && hashBlock === null) {
           return fail(-32000, "unknown block");
         }
+        if (!blockHash && this.logError) {
+          return fail(this.logError.code, this.logError.message);
+        }
         const from = hashBlock ?? Number(fromBlock);
         const to = hashBlock ?? Number(toBlock);
 
         if (to - from + 1 > this.maxBlockRange) {
-          return fail(-32005, "query exceeds max block range");
+          return { jsonrpc: "2.0", id, error: this.rangeError };
         }
         if (
           this.failingBlock !== null &&

@@ -1,4 +1,5 @@
 import { BaseError } from "viem";
+import { getRpcUrls } from "@/shared/viem/rpc-urls";
 
 // 응답과 DB에는 정해 둔 문구만 쓴다. 원래 오류에는 RPC 주소와 API 키가 들어 있을 수 있다.
 export type PublicErrorMessage =
@@ -119,16 +120,19 @@ function hostPattern(url: URL): string {
 function buildSecretPattern(): RegExp {
   const infuraApiKey = process.env.INFURA_API_KEY?.trim() ?? "";
   const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
-  const rpcUrl =
-    process.env.RPC_URL?.trim() ||
-    (infuraApiKey && `https://sepolia.infura.io/v3/${infuraApiKey}`);
+  const rpcUrls = getRpcUrls();
 
-  const urls = [rpcUrl, rpcUrl.replace(/\/+$/, ""), databaseUrl];
+  const urls = [
+    ...rpcUrls.flatMap((url) => [url, url.replace(/\/+$/, "")]),
+    databaseUrl,
+  ];
   const secrets = [infuraApiKey];
   const patterns = [API_KEY_URL];
 
-  const rpc = parseUrl(rpcUrl);
-  if (rpc) {
+  for (const rpcUrl of rpcUrls) {
+    const rpc = parseUrl(rpcUrl);
+    if (!rpc) continue;
+
     urls.push(rpc.href, rpc.href.replace(/\/+$/, ""));
     patterns.push(hostPattern(rpc));
     // 주소 없이 키만 찍히는 경우. v3, rpc 같은 짧은 경로는 키가 아니다.
