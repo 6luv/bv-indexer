@@ -5,16 +5,24 @@ const TRANSFER_TOPIC =
   "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const TOKEN = "0x" + "c".repeat(40);
 
-type Transfer = { block: number; from: string; to: string; value: bigint };
+type Transfer = {
+  block: number;
+  from: string;
+  to: string;
+  value: bigint;
+  // 재구성 뒤 같은 트랜잭션이 다른 블록에 들어가는 상황을 만들 때 쓴다.
+  tx?: number;
+};
 type RpcRequest = { id: number; method: string; params: any[] };
 
 const hex = (value: number | bigint) => "0x" + value.toString(16);
 const word = (value: string) => "0x" + value.slice(2).padStart(64, "0");
-const blockHash = (block: number) => word(hex(block + 7_000_000));
+const FORK_SIZE = 1_000_000_000;
 
 // 정해 둔 전송 기록을 돌려주는 Sepolia RPC 대역
 export class FakeRpc {
   latestBlock = 1000;
+  finalizedBlock = 1000;
   transfers: Transfer[] = [];
   maxBlockRange = Infinity;
   failingBlock: number | null = null;
@@ -23,6 +31,8 @@ export class FakeRpc {
   readRanges: [number, number][] = [];
 
   private server!: Server;
+  private port = 0;
+  private forks: number[] = [];
 
   async start(): Promise<string> {
     this.server = createServer((request, response) => {
@@ -38,9 +48,10 @@ export class FakeRpc {
       });
     });
     await new Promise<void>((resolve) =>
-      this.server.listen(0, "127.0.0.1", resolve),
+      this.server.listen(this.port, "127.0.0.1", resolve),
     );
-    return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+    this.port = (this.server.address() as AddressInfo).port;
+    return `http://127.0.0.1:${this.port}`;
   }
 
   async stop(): Promise<void> {
@@ -50,6 +61,8 @@ export class FakeRpc {
 
   reset(): void {
     this.latestBlock = 1000;
+    this.finalizedBlock = 1000;
+    this.forks = [];
     this.transfers = [];
     this.maxBlockRange = Infinity;
     this.failingBlock = null;
@@ -59,6 +72,25 @@ export class FakeRpc {
 
   hasRead(block: number): boolean {
     return this.readRanges.some(([from, to]) => from <= block && block <= to);
+  }
+
+  // 이 블록부터 다른 블록으로 바뀐 것처럼 만든다.
+  reorgFrom(block: number): void {
+    this.forks.push(block);
+  }
+
+  blockHash(block: number): string {
+    const version = this.forks.filter((from) => from <= block).length;
+    return word(hex(block + version * FORK_SIZE + 7_000_000));
+  }
+
+  private blockOf(hash: string): number | null {
+    const block = (Number(BigInt(hash)) % FORK_SIZE) - 7_000_000;
+    return this.blockHash(block) === hash ? block : null;
+  }
+
+  private txHash({ block, tx }: Transfer, index: number): string {
+    return word(hex(tx ?? block * 1000 + index));
   }
 
   private handle({ id, method, params }: RpcRequest) {
@@ -74,9 +106,13 @@ export class FakeRpc {
         return ok(hex(this.latestBlock));
 
       case "eth_getLogs": {
-        const { fromBlock, toBlock, topics } = params[0];
-        const from = Number(fromBlock);
-        const to = Number(toBlock);
+        const { fromBlock, toBlock, blockHash, topics } = params[0];
+        const hashBlock = blockHash ? this.blockOf(blockHash) : null;
+        if (blockHash && hashBlock === null) {
+          return fail(-32000, "unknown block");
+        }
+        const from = hashBlock ?? Number(fromBlock);
+        const to = hashBlock ?? Number(toBlock);
 
         if (to - from + 1 > this.maxBlockRange) {
           return fail(-32005, "query exceeds max block range");
@@ -94,13 +130,17 @@ export class FakeRpc {
       }
 
       case "eth_getTransactionByHash": {
-        const block = Math.floor(Number(BigInt(params[0])) / 1000);
+        const transfer = this.transfers.find(
+          (item, index) => this.txHash(item, index) === params[0],
+        );
+        if (!transfer) return ok(null);
+        const { block } = transfer;
         return ok({
           hash: params[0],
           from: "0x" + "d".repeat(40),
           to: TOKEN,
           value: "0x0",
-          blockHash: blockHash(block),
+          blockHash: this.blockHash(block),
           blockNumber: hex(block),
           transactionIndex: "0x0",
           gas: "0x1",
@@ -118,11 +158,15 @@ export class FakeRpc {
       case "eth_getBlockByNumber": {
         const block =
           method === "eth_getBlockByHash"
-            ? Number(BigInt(params[0])) - 7_000_000
-            : Number(params[0]);
+            ? this.blockOf(params[0])
+            : params[0] === "finalized"
+              ? this.finalizedBlock
+              : Number(params[0]);
+        if (block === null || block > this.latestBlock) return ok(null);
         return ok({
           number: hex(block),
-          hash: blockHash(block),
+          hash: this.blockHash(block),
+          parentHash: this.blockHash(block - 1),
           timestamp: hex(1_700_000_000 + block),
           transactions: [],
         });
@@ -135,18 +179,22 @@ export class FakeRpc {
 
   private findLogs(from: number, to: number, topics: (string | null)[]) {
     return this.transfers
-      .map((transfer, index) => ({ ...transfer, index }))
+      .map((transfer, index) => ({
+        ...transfer,
+        index,
+        hash: this.txHash(transfer, index),
+      }))
       .filter(({ block }) => from <= block && block <= to)
-      .map(({ block, from, to, value, index }) => ({
+      .map(({ block, from, to, value, index, hash }) => ({
         address: TOKEN,
         topics: [TRANSFER_TOPIC, word(from), word(to)],
         data: word(hex(value)),
         blockNumber: hex(block),
-        blockHash: blockHash(block),
+        blockHash: this.blockHash(block),
         ...(this.omitBlockTimestamp
           ? {}
           : { blockTimestamp: hex(1_700_000_000 + block) }),
-        transactionHash: word(hex(block * 1000 + index)),
+        transactionHash: hash,
         transactionIndex: "0x0",
         logIndex: hex(index),
         removed: false,

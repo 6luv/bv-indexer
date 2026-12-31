@@ -1,11 +1,15 @@
 import type { INestApplication } from "@nestjs/common";
+import { ConsoleLogger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import { RETRY_POLICY } from "@/sync/application/retry-policy";
 import { FakeRpc } from "@/tests/support/fake-rpc";
 
 const WALLET_A = "0x" + "a".repeat(40);
 const WALLET_B = "0x" + "b".repeat(40);
 const OTHER = "0x" + "9".repeat(40);
 const UINT256_MAX = 2n ** 256n - 1n;
+
+const FINISHED = ["IDLE", "COMPLETED", "STOPPED", "FAILED"];
 
 // 실제 서버와 DB를 켜고 가짜 RPC에 연결해서 확인한다.
 describe("인덱싱 전체 흐름", () => {
@@ -17,6 +21,7 @@ describe("인덱싱 전체 흐름", () => {
   const startApp = async () => {
     const { AppModule } = await import("@/app.module");
     app = await NestFactory.create(AppModule, { logger: false });
+    Object.assign(app.get(RETRY_POLICY), { baseDelayMs: 1, maxDelayMs: 50 });
     await app.listen(0, "127.0.0.1");
     baseUrl = `${await app.getUrl()}/api/indexer`;
   };
@@ -55,7 +60,7 @@ describe("인덱싱 전체 흐름", () => {
       batchSize,
     });
     expect(response.body.ok).toBe(true);
-    return waitFor((status) => status.backfill.status !== "RUNNING");
+    return waitFor((status) => FINISHED.includes(status.backfill.status));
   };
 
   const savedBlocks = async (wallet: string) => {
@@ -73,8 +78,7 @@ describe("인덱싱 전체 흐름", () => {
   };
 
   beforeAll(async () => {
-    process.env.RPC_URL = await rpc.start();
-    jest.spyOn(console, "log").mockImplementation(() => undefined);
+    process.env.RPC_URL = `${await rpc.start()}/v3/secret-api-key`;
     ({ prisma } = await import("@/shared/database/prisma-client"));
   });
 
@@ -90,7 +94,9 @@ describe("인덱싱 전체 흐름", () => {
 
   afterEach(async () => {
     await post("forwardfill/stop");
-    await waitFor((status) => status.forwardfill.status !== "RUNNING");
+    await waitFor((status) =>
+      FINISHED.includes(status.forwardfill.status),
+    );
     await app.close();
   });
 
@@ -176,16 +182,18 @@ describe("인덱싱 전체 흐름", () => {
     rpc.failingBlock = 115;
 
     const failed = await backfill(WALLET_A, 100, 159);
-    expect(failed.errorMessage).toContain("temporary upstream error");
+    expect(failed.backfill.status).toBe("FAILED");
+    expect(failed.errorMessage).toBe("RPC request failed");
     expect(failed.backfill.lastProcessedBlock).toBe(109);
 
     rpc.failingBlock = null;
     const completed = await backfill(WALLET_A, 100, 159);
 
+    // 실패한 묶음 말고는 재시도하면서 이미 모두 읽었다.
     expect(rpc.hasRead(105)).toBe(false);
     expect(rpc.hasRead(125)).toBe(false);
+    expect(rpc.hasRead(155)).toBe(false);
     expectBlocksRead(110, 119);
-    expectBlocksRead(130, 159);
     expect(completed.backfill.lastProcessedBlock).toBe(159);
     expect(await savedBlocks(WALLET_A)).toEqual([115]);
   });
@@ -231,7 +239,7 @@ describe("인덱싱 전체 흐름", () => {
       });
       await waitFor((s) => s.forwardfill.lastProcessedBlock === untilBlock);
       await post("forwardfill/stop");
-      await waitFor((s) => s.forwardfill.status !== "RUNNING");
+      await waitFor((s) => FINISHED.includes(s.forwardfill.status));
     };
 
     await follow(WALLET_A, 1000);
@@ -244,14 +252,207 @@ describe("인덱싱 전체 흐름", () => {
     expect(rpc.hasRead(1000)).toBe(false);
   });
 
-  it("서버가 갑자기 꺼져 작업이 실행 중으로 남아도 다시 시작할 수 있어야 한다.", async () => {
-    await prisma.$executeRaw`
-      INSERT INTO sync_jobs (id, type, status, wallet_address, start_block, updated_at)
-      VALUES (gen_random_uuid(), 'BACKFILL', 'RUNNING', ${WALLET_A}, 100, now())`;
+  const startFollowing = (wallet: string) =>
+    post("forwardfill", { targetWalletAddress: wallet, pollingIntervalMs: 20 });
+  const followedTo = (block: number) =>
+    waitFor((s) => s.forwardfill.lastProcessedBlock === block);
+  const savedTransfers = () => prisma.$queryRaw<
+    { block: number; block_hash: string }[]
+  >`
+    SELECT e.block_number::int AS block, t.block_hash
+    FROM transfer_events e JOIN transactions t ON t.hash = e.transaction_hash
+    ORDER BY e.block_number, e.log_index`;
+
+  it("RPC가 끊겼다가 돌아오면 빠진 블록부터 이어 가야 한다. (F9)", async () => {
+    await startFollowing(WALLET_A);
+    await followedTo(1000);
+
+    await rpc.stop();
+    await waitFor((s) => s.forwardfill.status === "RETRYING");
+    rpc.latestBlock = 1010;
+    rpc.transfers = [{ block: 1004, from: WALLET_A, to: OTHER, value: 1n }];
+    await rpc.start();
+
+    const status = await followedTo(1010);
+    expect(status.forwardfill.status).toBe("RUNNING");
+    expect(status.errorMessage).toBeNull();
+    expectBlocksRead(1000, 1010);
+    expect(await savedBlocks(WALLET_A)).toEqual([1004]);
+  });
+
+  it("서버를 다시 켜면 새 블록 확인을 이어 가야 한다. (F9)", async () => {
+    await startFollowing(WALLET_A);
+    await followedTo(1000);
     await app.close();
+
+    rpc.latestBlock = 1005;
     await startApp();
 
-    await backfill(WALLET_A, 100, 109);
-    expectBlocksRead(100, 109);
+    await followedTo(1005);
+    expectBlocksRead(1000, 1005);
+  });
+
+  it("서버가 갑자기 꺼져도 하던 백필을 남은 구간부터 끝내야 한다. (F9)", async () => {
+    await app.close();
+    await prisma.$executeRaw`
+      INSERT INTO sync_jobs (id, type, status, wallet_address, start_block, end_block, batch_size, updated_at)
+      VALUES (gen_random_uuid(), 'BACKFILL', 'RUNNING', ${WALLET_A}, 100, 159, 10, now())`;
+    await prisma.$executeRaw`
+      INSERT INTO indexed_ranges VALUES (${WALLET_A}, 100, 129)`;
+    await startApp();
+
+    await waitFor((s) => s.backfill.status === "COMPLETED");
+    expect(rpc.hasRead(129)).toBe(false);
+    expectBlocksRead(130, 159);
+  });
+
+  it("체인 재구성으로 바뀐 블록의 기록을 바로잡아야 한다. (F8)", async () => {
+    rpc.latestBlock = 1005;
+    rpc.finalizedBlock = 990;
+    rpc.transfers = [
+      { block: 1006, from: WALLET_A, to: OTHER, value: 1n, tx: 1 },
+      { block: 1007, from: WALLET_A, to: OTHER, value: 2n, tx: 2 },
+      { block: 1008, from: WALLET_A, to: OTHER, value: 3n, tx: 3 },
+    ];
+    await startFollowing(WALLET_A);
+    await followedTo(1005);
+    rpc.latestBlock = 1008;
+    await followedTo(1008);
+
+    // tx 2는 다음 블록으로 옮겨지고, tx 3은 사라지고, tx 4가 새로 들어온다.
+    rpc.reorgFrom(1007);
+    rpc.transfers = [
+      { block: 1006, from: WALLET_A, to: OTHER, value: 1n, tx: 1 },
+      { block: 1008, from: WALLET_A, to: OTHER, value: 2n, tx: 2 },
+      { block: 1009, from: OTHER, to: WALLET_A, value: 4n, tx: 4 },
+    ];
+    rpc.latestBlock = 1010;
+    await followedTo(1010);
+
+    expect(await savedTransfers()).toEqual(
+      [1006, 1008, 1009].map((block) => ({
+        block,
+        block_hash: rpc.blockHash(block),
+      })),
+    );
+  });
+
+  it("꺼져 있는 동안 재구성되고 확정돼도 기록을 바로잡아야 한다. (F8)", async () => {
+    rpc.finalizedBlock = 990;
+    rpc.transfers = [
+      { block: 1000, from: WALLET_A, to: OTHER, value: 1n, tx: 1 },
+    ];
+    await startFollowing(WALLET_A);
+    await followedTo(1000);
+    await app.close();
+
+    rpc.reorgFrom(998);
+    rpc.transfers = [
+      { block: 1001, from: WALLET_A, to: OTHER, value: 1n, tx: 1 },
+    ];
+    rpc.latestBlock = 1200;
+    rpc.finalizedBlock = 1150;
+    await startApp();
+    await followedTo(1200);
+
+    expect(await savedTransfers()).toEqual([
+      { block: 1001, block_hash: rpc.blockHash(1001) },
+    ]);
+  });
+
+  it("두 지갑을 함께 따라가다 재구성돼도 둘 다 빠지지 않아야 한다. (F8)", async () => {
+    rpc.latestBlock = 1003;
+    rpc.finalizedBlock = 990;
+    const lastBlocks = async () => {
+      const rows = await prisma.$queryRaw<{ last: number }[]>`
+        SELECT last_processed_block::int AS last FROM sync_jobs`;
+      return rows.map((row) => row.last);
+    };
+    const bothReach = async (block: number) => {
+      for (let i = 0; i < 200; i += 1) {
+        if ((await lastBlocks()).every((last) => last === block)) return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error(`timeout: ${await lastBlocks()}`);
+    };
+
+    expect((await startFollowing(WALLET_A)).body.ok).toBe(true);
+    expect((await startFollowing(WALLET_B)).body.ok).toBe(true);
+    await bothReach(1003);
+    rpc.latestBlock = 1006;
+    await bothReach(1006);
+
+    rpc.reorgFrom(1005);
+    rpc.transfers = [
+      { block: 1005, from: WALLET_A, to: OTHER, value: 1n },
+      { block: 1006, from: OTHER, to: WALLET_B, value: 2n },
+    ];
+    rpc.latestBlock = 1008;
+    await bothReach(1008);
+
+    expect(await savedBlocks(WALLET_A)).toEqual([1005]);
+    expect(await savedBlocks(WALLET_B)).toEqual([1006]);
+  });
+
+  it("백필은 확정된 블록까지만 받아야 한다. (F8)", async () => {
+    rpc.finalizedBlock = 990;
+    const response = await post("backfill", {
+      targetWalletAddress: WALLET_A,
+      startBlock: 980,
+      endBlock: 991,
+      batchSize: 10,
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.message).toContain("990");
+  });
+
+  it("RPC 주소와 API 키는 응답, DB, 로그에 나오지 않아야 한다. (F7)", async () => {
+    const written: string[] = [];
+    const spies = [process.stdout, process.stderr].map((stream) =>
+      jest.spyOn(stream, "write").mockImplementation((chunk) => {
+        written.push(String(chunk));
+        return true;
+      }),
+    );
+    app.useLogger(new ConsoleLogger());
+
+    try {
+      await rpc.stop();
+      const rejected = await post("backfill", {
+        targetWalletAddress: WALLET_A,
+        startBlock: 100,
+        endBlock: 109,
+        batchSize: 10,
+      });
+      expect(rejected.status).toBe(503);
+      await rpc.start();
+
+      await startFollowing(WALLET_A);
+      await followedTo(1000);
+      await rpc.stop();
+      const status = await waitFor((s) => s.forwardfill.status === "RETRYING");
+      await rpc.start();
+
+      const jobs = await prisma.$queryRaw<
+        object[]
+      >`SELECT last_error FROM sync_jobs`;
+      const exposed = JSON.stringify([rejected, status, jobs, written]);
+      expect(status.errorMessage).toBe("RPC request failed");
+      expect(written.join("")).toContain("[REDACTED]");
+      expect(exposed).not.toContain("secret-api-key");
+      expect(exposed).not.toContain("127.0.0.1");
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+      app.useLogger(false);
+    }
+  });
+
+  it("같은 지갑의 같은 작업이 실행 중이면 409로 거절해야 한다. (F11)", async () => {
+    expect((await startFollowing(WALLET_A)).status).toBe(202);
+    const second = await startFollowing(WALLET_A);
+
+    expect(second.status).toBe(409);
+    expect(second.body.code).toBe("JOB_ALREADY_RUNNING");
   });
 });
