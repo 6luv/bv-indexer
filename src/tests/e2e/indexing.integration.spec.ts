@@ -1,8 +1,9 @@
 import type { INestApplication } from "@nestjs/common";
 import { ConsoleLogger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import { setupApiDocs } from "@/shared/api-docs";
 import { RETRY_POLICY } from "@/sync/application/retry-policy";
-import { FakeRpc } from "@/tests/support/fake-rpc";
+import { FakeRpc, TOKEN } from "@/tests/support/fake-rpc";
 
 const WALLET_A = "0x" + "a".repeat(40);
 const WALLET_B = "0x" + "b".repeat(40);
@@ -22,6 +23,7 @@ describe("인덱싱 전체 흐름", () => {
     const { AppModule } = await import("@/app.module");
     app = await NestFactory.create(AppModule, { logger: false });
     Object.assign(app.get(RETRY_POLICY), { baseDelayMs: 1, maxDelayMs: 50 });
+    setupApiDocs(app);
     await app.listen(0, "127.0.0.1");
     baseUrl = `${await app.getUrl()}/api/indexer`;
   };
@@ -35,7 +37,36 @@ describe("인덱싱 전체 흐름", () => {
     return { status: response.status, body: await response.json() };
   };
 
-  const getStatus = async () => (await fetch(`${baseUrl}/status`)).json();
+  const get = async (path: string) => {
+    const response = await fetch(`${baseUrl}/${path}`);
+    return { status: response.status, body: await response.json() };
+  };
+
+  // 작업 종류별로 가장 최근 작업만 모은다.
+  const getStatus = async () => {
+    const { items } = (await get("jobs")).body;
+    const latest = (type: string) =>
+      items.find((job: any) => job.type === type) ?? { status: "IDLE" };
+    return {
+      backfill: latest("BACKFILL"),
+      forwardfill: latest("FORWARDFILL"),
+      errorMessage: items[0]?.errorMessage ?? null,
+    };
+  };
+
+  const stopJobs = async (type?: string) => {
+    const { items } = (await get("jobs")).body;
+    for (const job of items) {
+      if (FINISHED.includes(job.status) || (type && job.type !== type)) continue;
+      await post(`jobs/${job.id}/stop`);
+    }
+    for (let i = 0; i < 200; i += 1) {
+      const jobs = (await get("jobs")).body.items;
+      if (jobs.every((job: any) => FINISHED.includes(job.status))) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error("jobs did not stop");
+  };
 
   const waitFor = async (check: (status: any) => boolean) => {
     for (let i = 0; i < 200; i += 1) {
@@ -59,7 +90,7 @@ describe("인덱싱 전체 흐름", () => {
       endBlock,
       batchSize,
     });
-    expect(response.body.ok).toBe(true);
+    expect(response.status).toBe(202);
     return waitFor((status) => FINISHED.includes(status.backfill.status));
   };
 
@@ -93,10 +124,7 @@ describe("인덱싱 전체 흐름", () => {
   });
 
   afterEach(async () => {
-    await post("forwardfill/stop");
-    await waitFor((status) =>
-      FINISHED.includes(status.forwardfill.status),
-    );
+    await stopJobs();
     await app.close();
   });
 
@@ -238,8 +266,7 @@ describe("인덱싱 전체 흐름", () => {
         pollingIntervalMs: 20,
       });
       await waitFor((s) => s.forwardfill.lastProcessedBlock === untilBlock);
-      await post("forwardfill/stop");
-      await waitFor((s) => FINISHED.includes(s.forwardfill.status));
+      await stopJobs();
     };
 
     await follow(WALLET_A, 1000);
@@ -376,8 +403,8 @@ describe("인덱싱 전체 흐름", () => {
       throw new Error(`timeout: ${await lastBlocks()}`);
     };
 
-    expect((await startFollowing(WALLET_A)).body.ok).toBe(true);
-    expect((await startFollowing(WALLET_B)).body.ok).toBe(true);
+    expect((await startFollowing(WALLET_A)).status).toBe(202);
+    expect((await startFollowing(WALLET_B)).status).toBe(202);
     await bothReach(1003);
     rpc.latestBlock = 1006;
     await bothReach(1006);
@@ -432,16 +459,28 @@ describe("인덱싱 전체 흐름", () => {
       await followedTo(1000);
       await rpc.stop();
       const status = await waitFor((s) => s.forwardfill.status === "RETRYING");
-      await rpc.start();
 
       const jobs = await prisma.$queryRaw<
         object[]
       >`SELECT last_error FROM sync_jobs`;
-      const exposed = JSON.stringify([rejected, status, jobs, written]);
+      const indexer = await get("status");
+      expect(indexer.status).toBe(200);
+      expect(indexer.body).toMatchObject({
+        rpcConnected: false,
+        latestBlock: null,
+      });
+      const exposed = JSON.stringify([
+        rejected,
+        status,
+        indexer,
+        jobs,
+        written,
+      ]);
       expect(status.errorMessage).toBe("RPC request failed");
       expect(written.join("")).toContain("[REDACTED]");
       expect(exposed).not.toContain("secret-api-key");
       expect(exposed).not.toContain("127.0.0.1");
+      await rpc.start();
     } finally {
       spies.forEach((spy) => spy.mockRestore());
       app.useLogger(false);
@@ -454,5 +493,99 @@ describe("인덱싱 전체 흐름", () => {
 
     expect(second.status).toBe(409);
     expect(second.body.code).toBe("JOB_ALREADY_RUNNING");
+  });
+
+  it("백필을 중지했다가 다시 시작하면 남은 구간만 읽어야 한다. (F15)", async () => {
+    rpc.failingBlock = 150;
+    const started = await post("backfill", {
+      targetWalletAddress: WALLET_A,
+      startBlock: 100,
+      endBlock: 199,
+      batchSize: 10,
+    });
+    expect(started.body).toMatchObject({
+      type: "BACKFILL",
+      status: "RUNNING",
+      walletAddress: WALLET_A,
+      progressPercent: 0,
+    });
+    await waitFor((s) => s.backfill.progressPercent === 90);
+
+    const stopped = await post(`jobs/${started.body.id}/stop`);
+    expect(stopped.status).toBe(202);
+    const status = await waitFor((s) => s.backfill.status === "STOPPED");
+    expect(status.backfill.lastProcessedBlock).toBe(149);
+    expect((await post(`jobs/${started.body.id}/stop`)).body.code).toBe(
+      "JOB_NOT_RUNNING",
+    );
+
+    rpc.failingBlock = null;
+    const completed = await backfill(WALLET_A, 100, 199);
+    expect(completed.backfill.progressPercent).toBe(100);
+    expect(rpc.hasRead(149)).toBe(false);
+    expectBlocksRead(150, 159);
+  });
+
+  it("없는 작업을 중지하면 404로 응답해야 한다.", async () => {
+    const missing = await post(
+      "jobs/00000000-0000-4000-8000-000000000009/stop",
+    );
+    expect(missing.status).toBe(404);
+    expect(missing.body.code).toBe("JOB_NOT_FOUND");
+    expect((await post("jobs/abc/stop")).body.field).toBe("id");
+  });
+
+  it("모은 전송을 토큰 이름과 함께 최신순으로 나눠 조회할 수 있어야 한다. (F10)", async () => {
+    rpc.tokens = {
+      [TOKEN]: { name: "Test Token", symbol: "TST", decimals: 18 },
+    };
+    rpc.transfers = [
+      { block: 100, from: WALLET_A, to: OTHER, value: 2n ** 256n - 1n },
+      { block: 100, from: OTHER, to: WALLET_A, value: 2n },
+      { block: 105, from: WALLET_A, to: OTHER, value: 3n },
+    ];
+    await backfill(WALLET_A, 100, 109);
+
+    const token = {
+      address: TOKEN,
+      name: "Test Token",
+      symbol: "TST",
+      decimals: 18,
+    };
+    let first: any;
+    for (let i = 0; i < 100; i += 1) {
+      first = (await get(`../transfers?wallet=${WALLET_A}&limit=2`)).body;
+      if (first.items[0].token.name) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(first.items).toMatchObject([
+      { blockNumber: 105, value: "3", direction: "SENT", token },
+      { blockNumber: 100, value: "2", direction: "RECEIVED", token },
+    ]);
+
+    const second = await get(
+      `../transfers?wallet=${WALLET_A}&limit=2&cursor=${encodeURIComponent(first.nextCursor)}`,
+    );
+    expect(second.body).toMatchObject({
+      items: [{ blockNumber: 100, value: (2n ** 256n - 1n).toString() }],
+      nextCursor: null,
+    });
+    expect((await get("../wallets")).body.items).toEqual([
+      { address: WALLET_A, ranges: [{ fromBlock: 100, toBlock: 109 }] },
+    ]);
+  });
+
+  it("API 문서에 모든 요청이 있어야 한다.", async () => {
+    const { body } = await get("../../docs-json");
+
+    expect(Object.keys(body.paths).sort()).toEqual([
+      "/api/indexer/backfill",
+      "/api/indexer/forwardfill",
+      "/api/indexer/jobs",
+      "/api/indexer/jobs/{id}/stop",
+      "/api/indexer/status",
+      "/api/transfers",
+      "/api/wallets",
+    ]);
   });
 });
