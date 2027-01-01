@@ -2,6 +2,8 @@
 
 이더리움 지갑 하나가 주고받은 ERC-20 전송을 블록에서 읽어 PostgreSQL에 저장하고, API와 대시보드로 보여 주는 인덱서입니다.
 
+**https://indexer.6luv.dev** 에서 써 볼 수 있습니다. 수집하려면 자기 Infura API 키가 필요합니다.
+
 ![지갑의 전송 기록을 IN과 OUT으로 보여 주는 대시보드](docs/dashboard.png)
 
 ## 주요 기능
@@ -23,6 +25,7 @@ ETH 전송과 NFT는 모으지 않습니다.
 | DB | PostgreSQL, Prisma |
 | 대시보드 | React, Vite |
 | 테스트 | Jest, Playwright |
+| 배포 | Vercel, Neon |
 
 ## 실행 방법
 
@@ -42,6 +45,7 @@ cp .env.example .env
 | `DATABASE_URL` | PostgreSQL 주소 |
 | `INFURA_API_KEY` | `RPC_URL`이 비어 있을 때 쓸 Infura API 키 |
 | `RPC_URL` | 메인넷 RPC 주소. 쉼표로 여러 개를 넣으면 앞에서부터 쓰고, 막히면 다음 주소로 넘어감 |
+| `VISITOR_MODE` | 공개 서버에서만 `true`. 방문자가 넣은 Infura 키로 수집 |
 | `HOST`, `PORT` | 서버 주소. 기본값은 `127.0.0.1:3001` |
 
 ### 2. DB 준비
@@ -112,6 +116,16 @@ PostgreSQL            이더리움 RPC (viem)
 
 과거 수집은 확정된(finalized) 블록까지만 읽습니다. 그 뒤의 블록은 바뀔 수 있어서 새 블록 확인에서만 읽습니다.
 
+### 공개 서버
+
+Vercel 함수는 요청이 끝나면 멈추므로, 대시보드가 열려 있는 동안 브라우저가 수집을 약 15초씩 이어서 요청합니다(`POST /api/indexer/jobs/:id/run`).
+
+- 방문자가 넣은 Infura 키는 브라우저 탭에만 두고, 서버는 저장하지 않습니다.
+- 작업과 지갑은 방문자마다 따로 보이고, 다른 방문자의 작업은 중지할 수 없습니다.
+- 과거 수집은 한 번에 10,000블록까지 읽습니다.
+
+배포는 `npm run build:vercel`이 대시보드와 API를 묶고 DB 마이그레이션을 실행합니다.
+
 ### DB 표
 
 | 표 | 내용 |
@@ -149,6 +163,7 @@ prisma                    # DB 스키마와 마이그레이션
 | `POST /api/indexer/backfill` | 과거 수집 시작 |
 | `POST /api/indexer/forwardfill` | 새 블록 확인 시작 |
 | `GET /api/indexer/jobs` | 최근 작업과 진행 상황 |
+| `POST /api/indexer/jobs/:id/run` | 공개 서버에서 작업을 약 15초 실행 |
 | `POST /api/indexer/jobs/:id/stop` | 작업 중지 |
 | `GET /api/indexer/status` | RPC 연결, 최신 블록, 저장된 개수 |
 | `GET /api/wallets` | 수집한 지갑과 읽은 구간 |
