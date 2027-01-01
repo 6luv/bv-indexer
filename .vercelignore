@@ -1,0 +1,12 @@
+.git
+.env
+.env.*
+.vercel
+node_modules
+dashboard/node_modules
+dashboard/dist
+dashboard/e2e
+dashboard/test-results
+/docs
+src/generated
+src/tests
