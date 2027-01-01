@@ -1,23 +1,26 @@
+/* 강조색 민트는 주요 버튼, 최신 블록, 진행 표시, IN에만 쓴다. */
 :root {
-  --text: #18212f;
-  --muted: #5a6577;
-  --line: #e6eaf0;
-  --field-line: #cdd4de;
-  --surface: #ffffff;
-  --page: #f6f8fb;
-  /* 로고와 같은 남색은 주요 버튼에, 파랑은 링크와 진행 표시에 쓴다. */
-  --brand: #14264a;
-  --brand-hover: #22396a;
-  --accent: #1d6b9f;
-  --ok: #0a7a55;
-  --warn: #8a5700;
-  --bad: #c2271f;
+  --page: #0b0d14;
+  --surface: #11141c;
+  --raised: #1a1e28;
+  --line: rgb(238 240 245 / 8%);
+  --field-line: #333a49;
+  --text: #eef0f5;
+  --soft: #b9c0ce;
+  --muted: #8890a3;
+  --accent: #5ff0c4;
+  --accent-hover: #8af6d5;
+  --accent-text: #06251b;
+  --warn: #e3b76c;
+  --bad: #ff8a84;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color: var(--text);
   background: var(--page);
   font:
     15px/1.55 "Pretendard Variable", -apple-system, BlinkMacSystemFont,
     "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 * {
@@ -46,7 +49,7 @@ ul {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--surface);
+  background: var(--page);
   border-bottom: 1px solid var(--line);
 }
 
@@ -75,33 +78,14 @@ main {
   white-space: nowrap;
 }
 
-.network {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.latest-block {
-  color: var(--muted);
-}
-
-.latest-block strong {
-  color: var(--text);
-  font-weight: 600;
-}
-
 .connection {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 34px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  font-weight: 600;
+  color: var(--soft);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 h2 {
@@ -114,27 +98,83 @@ h2 {
 main {
   padding-block: 48px 80px;
   display: grid;
-  gap: 40px;
+  gap: 48px;
 }
 
 section {
   min-width: 0;
 }
 
+.hero-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px 32px;
+  margin-bottom: 24px;
+}
+
 .hero h2 {
-  margin-bottom: 20px;
-  font-size: 28px;
-  line-height: 1.35;
+  margin: 0;
+  font-size: 32px;
+  line-height: 1.3;
   letter-spacing: -0.02em;
   text-wrap: balance;
   word-break: keep-all;
+}
+
+.chain {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  /* 블록 사이를 잇는 선. 블록이 덮은 나머지만 보인다. */
+  background: linear-gradient(var(--muted), var(--muted)) 0 50% / 100% 1px
+    no-repeat;
+}
+
+.chain-block {
+  --cut: 8px;
+  --edge: var(--field-line);
+  --fill: var(--surface);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 12px;
+  color: var(--muted);
+  font: 500 13px/1 var(--mono);
+  white-space: nowrap;
+}
+
+.chain-latest {
+  --cut: 12px;
+  --edge: var(--accent);
+  gap: 12px;
+  height: 56px;
+  padding: 0 20px;
+  color: var(--soft);
+  font-family: inherit;
+  font-size: 14px;
+  animation: block-in 0.4s var(--ease);
+}
+
+.chain-latest strong {
+  color: var(--accent);
+  font: 600 20px/1 var(--mono);
+}
+
+@keyframes block-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
 }
 
 .panel {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
-  box-shadow: 0 1px 2px rgb(24 33 47 / 4%);
 }
 
 .dot {
@@ -146,7 +186,7 @@ section {
 }
 
 .dot-ok {
-  background: var(--ok);
+  background: var(--accent);
 }
 
 .dot-bad {
@@ -155,9 +195,10 @@ section {
 
 .banner {
   padding: 12px 16px;
-  border: 1px solid #e3c77a;
+  border: 1px solid rgb(227 183 108 / 32%);
   border-radius: 8px;
-  background: #fff8e1;
+  background: rgb(227 183 108 / 8%);
+  color: var(--warn);
 }
 
 .start-form {
@@ -169,7 +210,6 @@ section {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
-  box-shadow: 0 6px 24px rgb(24 33 47 / 6%);
 }
 
 .start-form > .field input {
@@ -215,18 +255,24 @@ legend {
 input:not([type="radio"]),
 select {
   width: 100%;
-  height: 42px;
+  height: 40px;
   padding: 0 12px;
   border: 1px solid var(--field-line);
   border-radius: 8px;
-  background: var(--surface);
+  background: var(--page);
   color: inherit;
   font: inherit;
+  transition: border-color 0.15s var(--ease);
+}
+
+input:not([type="radio"]):hover,
+select:hover {
+  border-color: var(--muted);
 }
 
 input::placeholder {
   font-family: "Pretendard Variable", sans-serif;
-  color: #6e7781;
+  color: var(--muted);
 }
 
 input[aria-invalid] {
@@ -236,7 +282,7 @@ input[aria-invalid] {
 .mono,
 input.mono,
 select.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--mono);
   font-size: 14px;
 }
 
@@ -274,8 +320,8 @@ select.mono {
 }
 
 .block-range input {
-  height: 40px;
-  font-variant-numeric: tabular-nums;
+  font-family: var(--mono);
+  font-size: 14px;
 }
 
 .block-range .field-error {
@@ -292,9 +338,9 @@ select.mono {
 
 .choice-options {
   display: inline-flex;
-  padding: 3px;
+  padding: 4px;
   border-radius: 8px;
-  background: #e9edf3;
+  background: var(--page);
 }
 
 .choice label {
@@ -313,16 +359,22 @@ select.mono {
 .choice span {
   display: grid;
   place-items: center;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 4px;
   color: var(--muted);
+  transition:
+    color 0.15s var(--ease),
+    background-color 0.15s var(--ease);
+}
+
+.choice input:hover + span {
+  color: var(--text);
 }
 
 .choice input:checked + span {
-  background: var(--surface);
+  background: #262c39;
   color: var(--text);
-  box-shadow: 0 1px 3px rgb(24 33 47 / 16%);
 }
 
 /* 모서리를 깎은 모양은 테두리까지 잘리므로, 테두리와 바탕을 두 겹으로 그린다. */
@@ -349,7 +401,9 @@ button {
 }
 
 button::before,
-button::after {
+button::after,
+.chain-block::before,
+.chain-block::after {
   content: "";
   position: absolute;
   z-index: -1;
@@ -365,14 +419,20 @@ button::after {
   );
 }
 
-button::after {
+button::after,
+.chain-block::after {
   inset: 1px;
   background: var(--fill);
-  transition: background-color 0.2s;
+  transition: background-color 0.15s var(--ease);
 }
 
 button:hover:not(:disabled) {
-  --edge: var(--brand);
+  --edge: var(--muted);
+  --fill: var(--raised);
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 button:disabled {
@@ -381,20 +441,16 @@ button:disabled {
 }
 
 button.primary {
-  --cut: 14px;
-  --edge: linear-gradient(100deg, #5ff0c4, #57b6ff 50%, #a99bff);
-  --fill: #0d1a36;
+  --cut: 12px;
+  --edge: var(--accent);
+  --fill: var(--accent);
   gap: 12px;
-  color: #fff;
-}
-
-button.primary::after {
-  inset: 2px;
+  color: var(--accent-text);
 }
 
 button.primary:hover:not(:disabled) {
-  --edge: linear-gradient(100deg, #5ff0c4, #57b6ff 50%, #a99bff);
-  --fill: #1a2d57;
+  --edge: var(--accent-hover);
+  --fill: var(--accent-hover);
 }
 
 button.primary:disabled {
@@ -407,35 +463,25 @@ button.primary:disabled {
   width: 34px;
   height: 12px;
   fill: transparent;
-  stroke: #5ff0c4;
+  stroke: currentColor;
   stroke-width: 1.5;
 }
 
 .blocks rect {
-  transition: fill 0.2s;
+  transition: fill 0.15s var(--ease);
 }
 
 .blocks rect:nth-of-type(2) {
-  stroke: #57b6ff;
-  transition-delay: 0.08s;
+  transition-delay: 0.06s;
 }
 
 .blocks rect:nth-of-type(3) {
-  stroke: #a99bff;
-  transition-delay: 0.16s;
+  transition-delay: 0.12s;
 }
 
 .blocks rect:first-of-type,
-button:hover .blocks rect:nth-of-type(1) {
-  fill: #5ff0c4;
-}
-
-button:hover .blocks rect:nth-of-type(2) {
-  fill: #57b6ff;
-}
-
-button:hover .blocks rect:nth-of-type(3) {
-  fill: #a99bff;
+button:hover .blocks rect {
+  fill: currentColor;
 }
 
 button:disabled .blocks rect {
@@ -461,7 +507,7 @@ button.more {
   height: 48px;
   border-top: 1px solid var(--line);
   border-radius: 0 0 12px 12px;
-  color: var(--accent);
+  color: var(--soft);
 }
 
 button.more::before,
@@ -470,7 +516,8 @@ button.more::after {
 }
 
 button.more:hover {
-  background: var(--page);
+  background: var(--raised);
+  color: var(--text);
 }
 
 .empty {
@@ -508,6 +555,7 @@ button.more:hover {
 
 .job-title span {
   color: var(--muted);
+  font: 13px/1.7 var(--mono);
 }
 
 .job-detail {
@@ -529,18 +577,18 @@ button.more:hover {
   min-width: 40px;
 }
 
+/* 블록을 하나씩 채우는 모양으로 진행률을 보여 준다. */
 .progress-track {
   flex: 1;
-  height: 6px;
-  border-radius: 3px;
-  background: #e4e9ee;
+  height: 8px;
+  background: var(--field-line);
   overflow: hidden;
+  mask: repeating-linear-gradient(90deg, #000 0 12px, transparent 12px 16px);
 }
 
 .progress-track div {
   height: 100%;
   background: var(--accent);
-  transition: width 0.3s;
 }
 
 .filters {
@@ -572,7 +620,6 @@ th {
   font-size: 13px;
   font-weight: 600;
   color: var(--muted);
-  background: var(--page);
   white-space: nowrap;
 }
 
@@ -604,7 +651,7 @@ tbody tr {
 }
 
 tbody tr:hover {
-  background: var(--page);
+  background: var(--raised);
 }
 
 .hash,
@@ -613,6 +660,14 @@ tbody tr:hover {
 .address,
 .direction {
   white-space: nowrap;
+}
+
+.hash,
+.block,
+.address,
+.amount {
+  font-family: var(--mono);
+  font-size: 14px;
 }
 
 .amount,
@@ -644,8 +699,8 @@ tbody tr:hover {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: #e9edf3;
-  color: var(--muted);
+  background: #262c39;
+  color: var(--soft);
   font-size: 12px;
   font-weight: 700;
 }
@@ -661,44 +716,40 @@ tbody tr:hover {
 
 .badge {
   display: inline-block;
-  padding: 3px 9px;
-  border-radius: 6px;
-  background: #e9edf3;
-  color: var(--muted);
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--soft);
   font-size: 13px;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 16px;
   white-space: nowrap;
 }
 
 .badge-sent,
 .badge-warn {
   color: var(--warn);
-  background: #fdf1d8;
+  background: rgb(227 183 108 / 12%);
 }
 
 .badge-received,
 .badge-ok {
-  color: var(--ok);
-  background: #def5ea;
-}
-
-.badge-done {
-  color: #175a87;
-  background: #e3eff7;
+  color: var(--accent);
+  background: rgb(95 240 196 / 12%);
 }
 
 .badge-bad {
   color: var(--bad);
-  background: #fde8e6;
+  background: rgb(255 138 132 / 12%);
 }
 
 a {
-  color: var(--accent);
+  color: var(--soft);
   text-decoration: none;
 }
 
 a:hover {
+  color: var(--accent);
   text-decoration: underline;
 }
 
@@ -730,7 +781,6 @@ a:hover {
 
   .hero h2 {
     font-size: 24px;
-    margin-bottom: 16px;
   }
 
   .start-options,
@@ -853,7 +903,14 @@ a:hover {
 }
 
 @media (max-width: 480px) {
-  .latest-block {
+  /* 좁으면 앞 블록은 두 개만 둔다. */
+  .chain-block:nth-last-child(n + 4) {
+    display: none;
+  }
+}
+
+@media (max-width: 374px) {
+  .chain-block:nth-last-child(n + 3) {
     display: none;
   }
 }

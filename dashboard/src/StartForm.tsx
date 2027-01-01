@@ -3,6 +3,7 @@ import { api, ApiError, type JobType } from "./api";
 import { Choice } from "./Choice";
 import { Field } from "./Field";
 import { isAddress, toErrorText } from "./format";
+import { LatestBlock } from "./LatestBlock";
 
 const TYPES = [
   ["BACKFILL", "과거 수집"],
@@ -45,10 +46,15 @@ function validate(
 
 type StartFormProps = {
   latestBlock: number | null;
+  isConnected: boolean;
   onStarted: (walletAddress: string) => Promise<void>;
 };
 
-export function StartForm({ latestBlock, onStarted }: StartFormProps) {
+export function StartForm({
+  latestBlock,
+  isConnected,
+  onStarted,
+}: StartFormProps) {
   const [type, setType] = useState<JobType>("BACKFILL");
   const [wallet, setWallet] = useState("");
   // 직접 고치기 전에는 null이고, 최근 블록으로 채워 둔 값을 쓴다.
@@ -101,7 +107,12 @@ export function StartForm({ latestBlock, onStarted }: StartFormProps) {
 
   return (
     <section className="hero" aria-label="수집 시작">
-      <h2>이더리움 지갑의 토큰 전송을 모아 보세요</h2>
+      <div className="hero-head">
+        <h2>이더리움 지갑의 토큰 전송을 모아 보세요</h2>
+        {isConnected && latestBlock !== null && (
+          <LatestBlock number={latestBlock} />
+        )}
+      </div>
       <form className="start-form" onSubmit={submit} noValidate>
         <Field
           label="지갑 주소"

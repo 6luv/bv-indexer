@@ -11,7 +11,7 @@ const STATUS: Record<JobStatus, { text: string; badge: string }> = {
   RUNNING: { text: "실행 중", badge: "badge-ok" },
   RETRYING: { text: "다시 연결 중", badge: "badge-warn" },
   STOPPED: { text: "중지됨", badge: "" },
-  COMPLETED: { text: "완료", badge: "badge-done" },
+  COMPLETED: { text: "완료", badge: "" },
   FAILED: { text: "실패", badge: "badge-bad" },
 };
 const VISIBLE_FINISHED_JOBS = 3;

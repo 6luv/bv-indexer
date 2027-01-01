@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { formatNumber } from "./format";
 import { JobList } from "./JobList";
 import { StartForm } from "./StartForm";
 import { TransferList } from "./TransferList";
@@ -21,17 +20,10 @@ export function App() {
             BV Indexer
           </h1>
           {isServerUp !== null && (
-            <div className="network">
-              {isConnected && latestBlock !== null && (
-                <p className="latest-block">
-                  최신 블록 <strong>{formatNumber(latestBlock)}</strong>
-                </p>
-              )}
-              <p className="connection">
-                <span className={isConnected ? "dot dot-ok" : "dot dot-bad"} />
-                {isConnected ? "Ethereum 연결됨" : "연결 끊김"}
-              </p>
-            </div>
+            <p className="connection">
+              <span className={isConnected ? "dot dot-ok" : "dot dot-bad"} />
+              {isConnected ? "Ethereum 연결됨" : "연결 끊김"}
+            </p>
           )}
         </div>
       </header>
@@ -39,6 +31,7 @@ export function App() {
       <main>
         <StartForm
           latestBlock={latestBlock}
+          isConnected={isConnected}
           onStarted={async (walletAddress) => {
             await refresh();
             setSelectedWallet(walletAddress);
