@@ -972,7 +972,8 @@ tbody tr:hover {
   padding-left: 20px;
 }
 
-.token a {
+.token a,
+.skeleton .token > span {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1040,6 +1041,43 @@ a:hover {
 }
 
 /* 좁은 화면에서는 표를 한 건씩 세로로 보여 준다. */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+}
+
+.skeleton tbody tr:hover {
+  background: none;
+}
+
+.skeleton .bone:not(.token-mark) {
+  border-radius: 6px;
+  background: var(--raised);
+  color: transparent;
+  user-select: none;
+}
+
+/* 줄마다 움직이지 않고, 바탕색 띠 하나가 위를 지나가게 한다. */
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 30%,
+    color-mix(in srgb, var(--surface) 70%, transparent) 50%,
+    transparent 70%
+  );
+  transform: translateX(-100%);
+  animation: skeleton-sweep 1.6s ease-in-out infinite;
+}
+
+@keyframes skeleton-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
 @media (max-width: 960px) {
   .header-inner,
   main {
@@ -1218,7 +1256,9 @@ a:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     animation: none !important;
     transition: none !important;
   }

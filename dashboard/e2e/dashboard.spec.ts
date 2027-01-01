@@ -144,6 +144,37 @@ test("방향과 토큰으로 걸러 본다", async ({ dashboard }) => {
   await expect(rows).toHaveCount(5);
 });
 
+test("느리게 불러올 때도 목록 높이를 지킨다", async ({ dashboard, page }) => {
+  await dashboard.open();
+  await dashboard.collect(WALLET);
+  const { rows, transfers } = dashboard;
+  await expect(rows).toHaveCount(5);
+  const panel = transfers.getByRole("table").locator("..");
+  const height = async () => (await panel.boundingBox())?.height;
+  const before = await height();
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/direction=sent/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await transfers.getByRole("radio", { name: "OUT", exact: true }).check();
+
+  await expect(
+    transfers.getByText("전송 기록을 불러오는 중입니다."),
+  ).toBeAttached();
+  const skeleton = transfers.locator(".skeleton");
+  await expect(skeleton.locator("tbody tr")).toHaveCount(5);
+  // 긴 금액이 두 줄로 접힌 만큼만 다를 수 있다.
+  const during = (await skeleton.boundingBox())!.height;
+  expect(Math.abs(during - before!)).toBeLessThan(40);
+
+  release();
+  await expect(rows).toHaveCount(3);
+  await expect(skeleton).toHaveCount(0);
+});
+
 test("자주 찾는 토큰을 이름으로 고른다", async ({ dashboard }) => {
   const usdt = "0xdac17f958d2ee523a2206206994597c13d831ec7";
   await rpc.set({

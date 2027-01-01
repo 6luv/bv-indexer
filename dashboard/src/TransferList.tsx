@@ -40,6 +40,10 @@ const TOKENS = [
   [OTHER_TOKEN, "주소로 찾기"],
 ] as const;
 
+// 이보다 빨리 오면 회색 줄이 번쩍이지 않게 이전 목록을 그대로 둔다.
+const SKELETON_DELAY_MS = 150;
+const FIRST_SKELETON_ROWS = 10;
+
 type Loaded = {
   // 어떤 조건으로 불러온 목록인지 적어 둔다.
   key: string;
@@ -119,6 +123,21 @@ export function TransferList({
   }, [wallet, token, direction, isTokenValid, key, pageCount, refreshKey]);
 
   const current = loaded?.key === key ? loaded : null;
+  const isLoading = current === null;
+  const [isSlow, setSlow] = useState(false);
+
+  useEffect(() => {
+    if (!isLoading) return;
+    const timer = setTimeout(() => setSlow(true), SKELETON_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [isLoading, key]);
+
+  // 기다리는 동안에도 목록 높이를 지킨다.
+  const shown = current ?? (isSlow ? null : loaded);
+  const skeletonRows = loaded?.items.length || FIRST_SKELETON_ROWS;
   const seenTokens = new Map(
     (loaded?.items ?? []).map((item) => [item.token.address, item.token]),
   );
@@ -185,14 +204,14 @@ export function TransferList({
         )}
 
         {!wallet ? (
-          <p className="empty">
-            {isReady
-              ? "지갑 주소를 넣고 수집을 시작하면 여기에 기록이 나옵니다."
-              : "불러오는 중입니다."}
-          </p>
-        ) : !isTokenValid ? null : !current ? (
-          <p className="empty">불러오는 중입니다.</p>
-        ) : current.items.length > 0 ? (
+          isReady ? (
+            <p className="empty">
+              지갑 주소를 넣고 수집을 시작하면 여기에 기록이 나옵니다.
+            </p>
+          ) : (
+            <TableSkeleton rows={FIRST_SKELETON_ROWS} />
+          )
+        ) : !isTokenValid ? null : !shown || shown.items.length > 0 ? (
           <>
             <BlockFlow
               wallet={wallet}
@@ -201,10 +220,14 @@ export function TransferList({
               ranges={ranges}
               version={version}
             />
-            <TransferTable items={current.items} />
+            {shown ? (
+              <TransferTable items={shown.items} />
+            ) : (
+              <TableSkeleton rows={skeletonRows} />
+            )}
           </>
         ) : (
-          !current.error && (
+          !shown.error && (
             <p className="empty">
               {isFiltered
                 ? "조건에 맞는 전송 기록이 없습니다."
@@ -213,10 +236,11 @@ export function TransferList({
           )
         )}
 
-        {isTokenValid && current?.hasMore && (
+        {wallet && isTokenValid && (current ?? loaded)?.hasMore && (
           <button
             type="button"
             className="more"
+            disabled={isLoading}
             onClick={() => setPages({ key, count: pageCount + 1 })}
           >
             더 보기
@@ -227,22 +251,28 @@ export function TransferList({
   );
 }
 
+function TableHead() {
+  return (
+    <thead>
+      <tr>
+        <th scope="col">트랜잭션</th>
+        <th scope="col">블록</th>
+        <th scope="col">시간</th>
+        <th scope="col">보낸 주소</th>
+        <th scope="col">방향</th>
+        <th scope="col">받은 주소</th>
+        <th scope="col">금액</th>
+        <th scope="col">토큰</th>
+      </tr>
+    </thead>
+  );
+}
+
 function TransferTable({ items }: { items: Transfer[] }) {
   return (
     <div className="table-scroll">
       <table>
-        <thead>
-          <tr>
-            <th scope="col">트랜잭션</th>
-            <th scope="col">블록</th>
-            <th scope="col">시간</th>
-            <th scope="col">보낸 주소</th>
-            <th scope="col">방향</th>
-            <th scope="col">받은 주소</th>
-            <th scope="col">금액</th>
-            <th scope="col">토큰</th>
-          </tr>
-        </thead>
+        <TableHead />
         <tbody>
           {items.map((item) => (
             <TransferRow
@@ -253,6 +283,55 @@ function TransferTable({ items }: { items: Transfer[] }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+// 실제 줄과 같은 칸에 투명한 글자를 넣어서 높이와 너비를 맞춘다.
+function TableSkeleton({ rows }: { rows: number }) {
+  return (
+    <>
+      <p className="visually-hidden" role="status">
+        전송 기록을 불러오는 중입니다.
+      </p>
+      <div className="table-scroll skeleton" aria-hidden="true">
+        <table>
+          <TableHead />
+          <tbody>
+            {Array.from({ length: rows }, (_, row) => (
+              <tr key={row}>
+                <td className="hash">
+                  <span className="bone">0x0000000000…</span>
+                </td>
+                <td className="block">
+                  <span className="bone">00000000</span>
+                </td>
+                <td className="age">
+                  <span className="bone">00분 전</span>
+                </td>
+                <td className="address mine">
+                  <span className="bone">0x0000…0000</span>
+                </td>
+                <td className="direction">
+                  <span className="badge bone">OUT</span>
+                </td>
+                <td className="address">
+                  <span className="bone">0x0000…0000</span>
+                </td>
+                <td className="amount">
+                  <span className="bone">{row % 3 ? "000.00" : "0,000.0000"}</span>
+                </td>
+                <td className="token">
+                  <span>
+                    <span className="token-mark bone" />
+                    <span className="bone">USDT</span>
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
