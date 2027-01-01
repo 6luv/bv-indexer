@@ -56,7 +56,7 @@ BV Indexer는 이더리움 지갑 하나가 주고받은 ERC-20 토큰 전송을
 
 창을 열어 둔 동안 수집하며, 과거 수집은 한 번에 10,000블록까지 읽습니다. ETH 전송과 NFT는 모으지 않습니다.
 
-## 개발자를 위한 안내
+## 기술과 실행 방법
 
 ![브라우저가 Vercel의 React 대시보드에 접속하고, /api 요청을 받은 NestJS가 Infura로 이더리움 메인넷의 로그를 읽어 Neon PostgreSQL에 저장하는 구조](assets/readme/architecture.svg)
 
