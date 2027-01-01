@@ -325,12 +325,21 @@ select.mono {
   box-shadow: 0 1px 3px rgb(24 33 47 / 16%);
 }
 
+/* 모서리를 깎은 모양은 테두리까지 잘리므로, 테두리와 바탕을 두 겹으로 그린다. */
 button {
+  --cut: 8px;
+  --edge: var(--field-line);
+  --fill: var(--surface);
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   height: 36px;
   padding: 0 14px;
-  border: 1px solid var(--field-line);
-  border-radius: 8px;
-  background: var(--surface);
+  border: 0;
+  background: none;
   color: inherit;
   font: inherit;
   font-size: 14px;
@@ -339,8 +348,31 @@ button {
   cursor: pointer;
 }
 
+button::before,
+button::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--edge);
+  clip-path: polygon(
+    var(--cut) 0,
+    100% 0,
+    100% calc(100% - var(--cut)),
+    calc(100% - var(--cut)) 100%,
+    0 100%,
+    0 var(--cut)
+  );
+}
+
+button::after {
+  inset: 1px;
+  background: var(--fill);
+  transition: background-color 0.2s;
+}
+
 button:hover:not(:disabled) {
-  background: var(--page);
+  --edge: var(--brand);
 }
 
 button:disabled {
@@ -349,23 +381,96 @@ button:disabled {
 }
 
 button.primary {
-  border-color: var(--brand);
-  background: var(--brand);
+  --cut: 14px;
+  --edge: linear-gradient(100deg, #5ff0c4, #57b6ff 50%, #a99bff);
+  --fill: #0d1a36;
+  gap: 12px;
   color: #fff;
 }
 
+button.primary::after {
+  inset: 2px;
+}
+
 button.primary:hover:not(:disabled) {
-  border-color: var(--brand-hover);
-  background: var(--brand-hover);
+  --edge: linear-gradient(100deg, #5ff0c4, #57b6ff 50%, #a99bff);
+  --fill: #1a2d57;
+}
+
+button.primary:disabled {
+  opacity: 0.8;
+}
+
+/* 블록 세 개가 이어진 그림. 올리거나 보내는 동안 왼쪽부터 차례로 채워진다. */
+.blocks {
+  flex: none;
+  width: 34px;
+  height: 12px;
+  fill: transparent;
+  stroke: #5ff0c4;
+  stroke-width: 1.5;
+}
+
+.blocks rect {
+  transition: fill 0.2s;
+}
+
+.blocks rect:nth-of-type(2) {
+  stroke: #57b6ff;
+  transition-delay: 0.08s;
+}
+
+.blocks rect:nth-of-type(3) {
+  stroke: #a99bff;
+  transition-delay: 0.16s;
+}
+
+.blocks rect:first-of-type,
+button:hover .blocks rect:nth-of-type(1) {
+  fill: #5ff0c4;
+}
+
+button:hover .blocks rect:nth-of-type(2) {
+  fill: #57b6ff;
+}
+
+button:hover .blocks rect:nth-of-type(3) {
+  fill: #a99bff;
+}
+
+button:disabled .blocks rect {
+  animation: block-fill 1.2s infinite;
+}
+
+button:disabled .blocks rect:nth-of-type(2) {
+  animation-delay: 0.2s;
+}
+
+button:disabled .blocks rect:nth-of-type(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes block-fill {
+  50% {
+    fill: currentColor;
+  }
 }
 
 button.more {
   width: 100%;
   height: 48px;
-  border: 0;
   border-top: 1px solid var(--line);
   border-radius: 0 0 12px 12px;
   color: var(--accent);
+}
+
+button.more::before,
+button.more::after {
+  content: none;
+}
+
+button.more:hover {
+  background: var(--page);
 }
 
 .empty {
@@ -755,6 +860,7 @@ a:hover {
 
 @media (prefers-reduced-motion: reduce) {
   * {
+    animation: none !important;
     transition: none !important;
   }
 }

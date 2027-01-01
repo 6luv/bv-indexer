@@ -148,6 +148,12 @@ export function StartForm({ latestBlock, onStarted }: StartFormProps) {
           </p>
         </div>
         <button type="submit" className="primary" disabled={isSubmitting}>
+          <svg className="blocks" viewBox="0 0 34 12" aria-hidden="true">
+            <path d="M10 6h2M22 6h2" />
+            <rect x="1" y="2" width="8" height="8" rx="1.5" />
+            <rect x="13" y="2" width="8" height="8" rx="1.5" />
+            <rect x="25" y="2" width="8" height="8" rx="1.5" />
+          </svg>
           수집 시작
         </button>
         {errors.form && (
