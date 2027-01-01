@@ -125,7 +125,7 @@ export class SyncController {
   ): Promise<SyncJobListResponse> {
     if (isVisitorMode()) await this.visitorSync.stopAbandoned();
     const jobs = await this.getSyncJobs.getRecent(
-      toOwnerHash(headers["x-visitor-id"]),
+      isVisitorMode() ? toOwnerHash(headers["x-visitor-id"]) : undefined,
     );
     return { items: jobs.map(SyncJobResponse.from) };
   }

@@ -29,8 +29,8 @@ export interface SyncJobRepository {
   // RUNNING, RETRYING인 작업. 서버를 다시 켰을 때 이어 가는 데 쓴다.
   findActive(): Promise<SyncJob[]>;
   // 실행 중인 작업을 먼저, 그다음 최근에 만든 순서로 돌려준다.
-  // 주인이 없는 작업과 ownerHash가 시작한 작업만 돌려준다.
-  findRecent(limit: number, ownerHash: string | null): Promise<SyncJob[]>;
+  // ownerHash를 넘기면 그 방문자가 시작한 작업만 돌려준다. null이면 아무것도 돌려주지 않는다.
+  findRecent(limit: number, ownerHash?: string | null): Promise<SyncJob[]>;
   findLastProcessedBlock(
     type: JobType,
     walletAddress: string,

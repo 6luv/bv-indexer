@@ -53,6 +53,6 @@ export interface TransferQueryRepository {
   countTransfersByBlock(
     filter: BlockTransferFilter,
   ): Promise<BlockTransferCount[]>;
-  // ownerHash를 넘기면 그 방문자의 지갑과 주인이 없는 지갑만 돌려준다.
+  // ownerHash를 넘기면 그 방문자가 수집한 지갑만 돌려준다. null이면 아무것도 돌려주지 않는다.
   findWallets(ownerHash?: string | null): Promise<IndexedWallet[]>;
 }

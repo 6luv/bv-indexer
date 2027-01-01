@@ -131,11 +131,12 @@ export class PostgresTransferQueryRepository implements TransferQueryRepository 
   }
 
   async findWallets(ownerHash?: string | null): Promise<IndexedWallet[]> {
+    if (ownerHash === null) return [];
     const jobs =
       ownerHash === undefined
         ? null
         : await prisma.syncJob.findMany({
-            where: { OR: [{ ownerHash: null }, { ownerHash }] },
+            where: { ownerHash },
             select: { walletAddress: true },
             distinct: ["walletAddress"],
           });

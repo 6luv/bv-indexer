@@ -97,9 +97,10 @@ export class PostgresSyncJobRepository implements SyncJobRepository {
 
   async findRecent(
     limit: number,
-    ownerHash: string | null,
+    ownerHash?: string | null,
   ): Promise<SyncJob[]> {
-    const visible = { OR: [{ ownerHash: null }, { ownerHash }] };
+    if (ownerHash === null) return [];
+    const visible = ownerHash === undefined ? {} : { ownerHash };
     const active = await prisma.syncJob.findMany({
       where: { ...visible, status: { in: ["RUNNING", "RETRYING"] } },
       orderBy: { createdAt: "desc" },

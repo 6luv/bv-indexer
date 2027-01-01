@@ -26,7 +26,7 @@ export class GetSyncJobsService {
     private readonly indexedBlockRepository: IndexedBlockRepository,
   ) {}
 
-  async getRecent(ownerHash: string | null): Promise<SyncJobProgress[]> {
+  async getRecent(ownerHash?: string | null): Promise<SyncJobProgress[]> {
     return this.withProgress(
       await this.syncJobRepository.findRecent(JOB_LIMIT, ownerHash),
     );

@@ -144,6 +144,21 @@ describe("방문자 키로 수집", () => {
     expect([first.status, second.status, other.status]).toEqual([202, 409, 202]);
   });
 
+  it("주인이 없는 작업과 지갑은 누구에게도 보이지 않아야 한다.", async () => {
+    const { body: job } = await request("POST", "indexer/backfill", {
+      body: BACKFILL,
+    });
+    await request("POST", `indexer/jobs/${job.id}/run`);
+    await prisma.syncJob.updateMany({ data: { ownerHash: null } });
+
+    // 번호가 없거나 잘못된 요청도 주인이 없는 작업을 볼 수 없다.
+    for (const visitor of [ME, SOMEONE, "", "unknown"]) {
+      const jobs = await request("GET", "indexer/jobs", { visitor });
+      const wallets = await request("GET", "wallets", { visitor });
+      expect([jobs.body.items, wallets.body.items]).toEqual([[], []]);
+    }
+  });
+
   it("RPC 오류는 다시 시도할 수 있게 남기고, 키는 저장하지 않아야 한다.", async () => {
     const { body: job } = await request("POST", "indexer/backfill", {
       body: BACKFILL,
