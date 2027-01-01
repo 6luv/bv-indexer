@@ -54,6 +54,7 @@ function validate(
 
 type StartFormProps = {
   latestBlock: number | null;
+  latestBlockTime: string | null;
   isConnected: boolean;
   needsApiKey: boolean;
   apiKey: string;
@@ -64,6 +65,7 @@ type StartFormProps = {
 
 export function StartForm({
   latestBlock,
+  latestBlockTime,
   isConnected,
   needsApiKey,
   apiKey,
@@ -129,7 +131,7 @@ export function StartForm({
       <div className="hero-head">
         <h2>이더리움 지갑의 토큰 전송을 모아 보세요</h2>
         {isConnected && latestBlock !== null && (
-          <LatestBlock number={latestBlock} />
+          <LatestBlock number={latestBlock} time={latestBlockTime} />
         )}
       </div>
       <form className="start-form" onSubmit={submit} noValidate>

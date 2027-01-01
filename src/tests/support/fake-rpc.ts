@@ -232,7 +232,9 @@ export class FakeRpc {
             ? this.blockOf(params[0])
             : params[0] === "finalized"
               ? this.finalizedBlock
-              : Number(params[0]);
+              : params[0] === "latest"
+                ? this.latestBlock
+                : Number(params[0]);
         if (block === null || block > this.latestBlock) return ok(null);
         return ok({
           number: hex(block),

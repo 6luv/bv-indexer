@@ -22,7 +22,7 @@ import {
   Transport,
 } from "viem";
 import { mainnet } from "viem/chains";
-import { BlockHeader } from "@/sync/domain/model/block-header";
+import { BlockHeader, LatestBlock } from "@/sync/domain/model/block-header";
 import { TokenMetadata } from "@/token/domain/model/token";
 import { Log } from "@/transfer-indexing/domain/model/log";
 import { Transaction } from "@/transfer-indexing/domain/model/transaction";
@@ -175,6 +175,11 @@ export class ViemBlockchainClient implements BlockchainClient {
   async getLatestBlockNumber(): Promise<bigint> {
     // viem이 몇 초 동안 이전 번호를 돌려주지 않게 캐시를 끈다.
     return this.client.getBlockNumber({ cacheTime: 0 });
+  }
+
+  async getLatestBlock(): Promise<LatestBlock> {
+    const { number, timestamp } = await this.client.getBlock();
+    return { number, timestamp: new Date(Number(timestamp) * 1000) };
   }
 
   async getFinalizedBlockNumber(): Promise<bigint> {

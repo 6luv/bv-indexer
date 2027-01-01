@@ -39,6 +39,10 @@ describe("SyncController", () => {
     } as unknown as jest.Mocked<SyncJobRepository>;
     blockReader = {
       getLatestBlockNumber: jest.fn().mockResolvedValue(1000n),
+      getLatestBlock: jest.fn().mockResolvedValue({
+        number: 1000n,
+        timestamp: new Date("2027-01-01T05:30:00Z"),
+      }),
       getFinalizedBlockNumber: jest.fn().mockResolvedValue(930n),
       getBlockHeader: jest.fn(),
     };
@@ -185,24 +189,26 @@ describe("SyncController", () => {
       needsApiKey: false,
       rpcConnected: true,
       latestBlock: 1000,
+      latestBlockTime: "2027-01-01T05:30:00.000Z",
       transactionCount: 3,
       transferCount: 2,
     });
   });
 
   it("RPC가 끊겨도 저장된 개수를 보여 줘야 한다.", async () => {
-    blockReader.getLatestBlockNumber.mockRejectedValue(new Error("down"));
+    blockReader.getLatestBlock.mockRejectedValue(new Error("down"));
 
     await expect(controller.getStatus()).resolves.toMatchObject({
       rpcConnected: false,
       latestBlock: null,
+      latestBlockTime: null,
       transferCount: 2,
     });
   });
 
   it("RPC가 응답하지 않으면 3초만 기다려야 한다.", async () => {
     jest.useFakeTimers();
-    blockReader.getLatestBlockNumber.mockReturnValue(new Promise(() => {}));
+    blockReader.getLatestBlock.mockReturnValue(new Promise(() => {}));
 
     const status = controller.getStatus();
     await jest.advanceTimersByTimeAsync(3000);

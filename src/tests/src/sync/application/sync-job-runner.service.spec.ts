@@ -119,6 +119,10 @@ describe("SyncJobRunner", () => {
     };
     blockReader = {
       getLatestBlockNumber: jest.fn().mockResolvedValue(103n),
+      getLatestBlock: jest.fn().mockResolvedValue({
+        number: 103n,
+        timestamp: new Date("2027-01-01T05:30:00Z"),
+      }),
       getFinalizedBlockNumber: jest.fn().mockResolvedValue(100n),
       getBlockHeader: jest.fn(async (number) => ({
         number,

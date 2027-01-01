@@ -24,6 +24,10 @@ describe("RunBackfillService", () => {
     };
     blockReader = {
       getLatestBlockNumber: jest.fn().mockResolvedValue(500n),
+      getLatestBlock: jest.fn().mockResolvedValue({
+        number: 500n,
+        timestamp: new Date("2027-01-01T05:30:00Z"),
+      }),
       getFinalizedBlockNumber: jest.fn(),
       getBlockHeader: jest.fn(),
     };

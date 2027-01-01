@@ -29,6 +29,15 @@ export const formatTime = (timestamp: string) =>
     hourCycle: "h23",
   });
 
+// 내 컴퓨터의 시간대로 2027.01.01 14:30:05처럼 보여 준다.
+export function formatBlockTime(timestamp: string): string {
+  const date = new Date(timestamp);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()];
+  const time = [date.getHours(), date.getMinutes(), date.getSeconds()];
+  return `${day.map(pad).join(".")} ${time.map(pad).join(":")}`;
+}
+
 // 방금 전부터 한 달까지는 지난 시간으로, 더 오래되면 날짜로 보여 준다.
 export function formatAge(timestamp: string, now = Date.now()): string {
   const seconds = Math.max(

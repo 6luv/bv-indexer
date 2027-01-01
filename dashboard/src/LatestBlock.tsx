@@ -1,9 +1,15 @@
-import { formatNumber } from "./format";
+import { formatBlockTime, formatNumber } from "./format";
 
 const PREVIOUS_COUNT = 4;
 
 // 최신 블록과 바로 앞 블록들. 새 블록이 생기면 오른쪽에 이어진다.
-export function LatestBlock({ number }: { number: number }) {
+export function LatestBlock({
+  number,
+  time,
+}: {
+  number: number;
+  time: string | null;
+}) {
   const previous = Array.from(
     { length: PREVIOUS_COUNT },
     (_, index) => number - PREVIOUS_COUNT + index,
@@ -18,6 +24,7 @@ export function LatestBlock({ number }: { number: number }) {
       ))}
       <p key={number} className="chain-block chain-latest">
         최신 블록 <strong>{formatNumber(number)}</strong>
+        {time && <time dateTime={time}>{formatBlockTime(time)}</time>}
       </p>
     </div>
   );

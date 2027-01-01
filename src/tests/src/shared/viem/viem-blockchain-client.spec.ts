@@ -40,6 +40,13 @@ describe("RPC 주소가 여러 개일 때", () => {
     expect(second.requestCount).toBe(0);
   });
 
+  it("최신 블록의 번호와 생성 시각을 함께 읽어야 한다.", async () => {
+    expect(await client.getLatestBlock()).toEqual({
+      number: 1000n,
+      timestamp: new Date(1_700_001_000_000),
+    });
+  });
+
   it.each([
     ["요청 한도를 넘으면", true],
     ["꺼져 있으면", false],

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { BlockHeader } from "@/sync/domain/model/block-header";
+import { BlockHeader, LatestBlock } from "@/sync/domain/model/block-header";
 import { BlockReader } from "@/sync/domain/protocol/block-reader.protocol";
 import {
   BLOCKCHAIN_CLIENT,
@@ -15,6 +15,10 @@ export class BlockchainBlockReader implements BlockReader {
 
   async getLatestBlockNumber(): Promise<bigint> {
     return this.blockchainClient.getLatestBlockNumber();
+  }
+
+  async getLatestBlock(): Promise<LatestBlock> {
+    return this.blockchainClient.getLatestBlock();
   }
 
   async getFinalizedBlockNumber(): Promise<bigint> {

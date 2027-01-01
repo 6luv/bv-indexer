@@ -33,6 +33,7 @@ import {
 import { GetSyncJobsService } from "../application/get-sync-jobs.service";
 import { SyncJobRunner } from "../application/sync-job-runner.service";
 import { VisitorSyncService } from "../application/visitor-sync.service";
+import { LatestBlock } from "../domain/model/block-header";
 import { NewSyncJob, SyncJob } from "../domain/model/sync-job";
 import {
   BLOCK_READER,
@@ -109,7 +110,8 @@ export class SyncController {
     return {
       needsApiKey: isVisitorMode(),
       rpcConnected: latestBlock !== null,
-      latestBlock,
+      latestBlock: latestBlock && Number(latestBlock.number),
+      latestBlockTime: latestBlock && latestBlock.timestamp.toISOString(),
       transactionCount,
       transferCount,
     };
@@ -326,7 +328,7 @@ export class SyncController {
     return SyncJobResponse.from(progress!);
   }
 
-  private async findLatestBlock(): Promise<number | null> {
+  private async findLatestBlock(): Promise<LatestBlock | null> {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<null>((resolve) => {
       timer = setTimeout(() => resolve(null), STATUS_RPC_TIMEOUT_MS);
@@ -334,7 +336,7 @@ export class SyncController {
 
     try {
       return await Promise.race([
-        this.blockReader.getLatestBlockNumber().then(Number),
+        this.blockReader.getLatestBlock(),
         timeout,
       ]);
     } catch {

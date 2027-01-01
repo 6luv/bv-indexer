@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { JobList } from "./JobList";
 import { StartForm } from "./StartForm";
+import { ThemeToggle } from "./ThemeToggle";
 import { TransferList } from "./TransferList";
 import { useIndexer } from "./useIndexer";
 import { useVisitorJobs } from "./useVisitorJobs";
@@ -31,18 +32,22 @@ export function App() {
             <img src="/logo.svg" alt="" width="30" height="30" />
             BV Indexer
           </h1>
-          {isServerUp !== null && (
-            <p className="connection">
-              <span className={isConnected ? "dot dot-ok" : "dot dot-bad"} />
-              {isConnected ? "Ethereum 연결됨" : "연결 끊김"}
-            </p>
-          )}
+          <div className="header-side">
+            {isServerUp !== null && (
+              <p className="connection">
+                <span className={isConnected ? "dot dot-ok" : "dot dot-bad"} />
+                {isConnected ? "Ethereum 연결됨" : "연결 끊김"}
+              </p>
+            )}
+            <ThemeToggle />
+          </div>
         </div>
       </header>
 
       <main>
         <StartForm
           latestBlock={latestBlock}
+          latestBlockTime={status?.latestBlockTime ?? null}
           isConnected={isConnected}
           needsApiKey={needsApiKey}
           apiKey={apiKey}

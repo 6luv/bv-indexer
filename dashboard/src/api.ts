@@ -28,6 +28,7 @@ export type IndexerStatus = {
   needsApiKey: boolean;
   rpcConnected: boolean;
   latestBlock: number | null;
+  latestBlockTime: string | null;
   transactionCount: number;
   transferCount: number;
 };

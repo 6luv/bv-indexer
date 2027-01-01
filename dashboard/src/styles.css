@@ -1,18 +1,24 @@
-/* 강조색 민트는 주요 버튼, 최신 블록, 진행 표시, IN에만 쓴다. */
+/* 강조색 민트는 주요 버튼, 최신 블록, 진행 표시, IN에만 쓴다.
+   밝은 바탕에서는 민트 글자가 흐려서, 칠하는 색(accent)과 글자색(accent-ink)을 나눈다. */
 :root {
-  --page: #0b0d14;
-  --surface: #11141c;
-  --raised: #1a1e28;
-  --line: rgb(238 240 245 / 8%);
-  --field-line: #333a49;
-  --text: #eef0f5;
-  --soft: #b9c0ce;
-  --muted: #8890a3;
-  --accent: #5ff0c4;
-  --accent-hover: #8af6d5;
+  --page: #f5f6f8;
+  --surface: #ffffff;
+  --raised: #eff1f4;
+  --selected: #ffffff;
+  --well: #e8ebef;
+  --line: rgb(19 23 31 / 10%);
+  --field-line: #cdd3dc;
+  --text: #13171f;
+  --soft: #434c5b;
+  --cube: #8d97a6;
+  --muted: #626c7c;
+  --accent: #3fdcad;
+  --accent-hover: #2bcb9b;
   --accent-text: #06251b;
-  --warn: #e3b76c;
-  --bad: #ff8a84;
+  --accent-ink: #0a7557;
+  --warn: #e0a03c;
+  --warn-ink: #8a5a06;
+  --bad: #c2372e;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color: var(--text);
@@ -20,6 +26,27 @@
   font:
     15px/1.55 "Pretendard Variable", -apple-system, BlinkMacSystemFont,
     "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --page: #0b0d14;
+  --surface: #11141c;
+  --raised: #1a1e28;
+  --selected: #262c39;
+  --well: #0b0d14;
+  --line: rgb(238 240 245 / 8%);
+  --field-line: #333a49;
+  --text: #eef0f5;
+  --soft: #b9c0ce;
+  --cube: #b9c0ce;
+  --muted: #8890a3;
+  --accent: #5ff0c4;
+  --accent-hover: #8af6d5;
+  --accent-ink: #5ff0c4;
+  --warn: #e3b76c;
+  --warn-ink: #e3b76c;
+  --bad: #ff8a84;
   color-scheme: dark;
 }
 
@@ -88,6 +115,28 @@ main {
   white-space: nowrap;
 }
 
+.header-side {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+button.theme-toggle {
+  width: 36px;
+  padding: 0;
+  color: var(--soft);
+}
+
+.theme-toggle svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 h2 {
   font-size: 18px;
   font-weight: 700;
@@ -149,9 +198,13 @@ section {
 
 .chain-latest {
   --cut: 12px;
-  --edge: var(--accent);
-  gap: 12px;
-  height: 56px;
+  --edge: var(--accent-ink);
+  display: grid;
+  grid-template-columns: auto auto;
+  align-content: center;
+  align-items: baseline;
+  gap: 6px 12px;
+  height: 68px;
   padding: 0 20px;
   color: var(--soft);
   font-family: inherit;
@@ -160,8 +213,15 @@ section {
 }
 
 .chain-latest strong {
-  color: var(--accent);
+  color: var(--accent-ink);
   font: 600 20px/1 var(--mono);
+}
+
+.chain-latest time {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font: 500 13px/1 var(--mono);
+  text-align: right;
 }
 
 @keyframes block-in {
@@ -186,7 +246,7 @@ section {
 }
 
 .dot-ok {
-  background: var(--accent);
+  background: var(--accent-ink);
 }
 
 .dot-bad {
@@ -195,10 +255,10 @@ section {
 
 .banner {
   padding: 12px 16px;
-  border: 1px solid rgb(227 183 108 / 32%);
+  border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
   border-radius: 8px;
-  background: rgb(227 183 108 / 8%);
-  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  color: var(--warn-ink);
 }
 
 .start-form {
@@ -310,7 +370,7 @@ select.mono {
 
 :focus-visible,
 .choice input:focus-visible + span {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-ink);
   outline-offset: 2px;
 }
 
@@ -362,7 +422,7 @@ select.mono {
   display: inline-flex;
   padding: 4px;
   border-radius: 8px;
-  background: var(--page);
+  background: var(--well);
 }
 
 .choice label {
@@ -395,7 +455,7 @@ select.mono {
 }
 
 .choice input:checked + span {
-  background: #262c39;
+  background: var(--selected);
   color: var(--text);
 }
 
@@ -651,11 +711,11 @@ button.more:hover {
 }
 
 .flow-in {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .flow-out {
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
 .flow-range {
@@ -696,7 +756,7 @@ button.more:hover {
 }
 
 .cube-active {
-  background: var(--soft);
+  background: var(--cube);
 }
 
 .cube-unread {
@@ -805,7 +865,7 @@ tbody tr:hover {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: #262c39;
+  background: var(--raised);
   color: var(--soft);
   font-size: 12px;
   font-weight: 700;
@@ -834,19 +894,19 @@ tbody tr:hover {
 
 .badge-sent,
 .badge-warn {
-  color: var(--warn);
-  background: rgb(227 183 108 / 12%);
+  color: var(--warn-ink);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
 }
 
 .badge-received,
 .badge-ok {
-  color: var(--accent);
-  background: rgb(95 240 196 / 12%);
+  color: var(--accent-ink);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 .badge-bad {
   color: var(--bad);
-  background: rgb(255 138 132 / 12%);
+  background: color-mix(in srgb, var(--bad) 12%, transparent);
 }
 
 a {
@@ -855,7 +915,7 @@ a {
 }
 
 a:hover {
-  color: var(--accent);
+  color: var(--accent-ink);
   text-decoration: underline;
 }
 

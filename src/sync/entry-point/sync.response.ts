@@ -89,6 +89,14 @@ export class IndexerStatusResponse {
   })
   latestBlock!: number | null;
 
+  @ApiProperty({
+    type: String,
+    format: "date-time",
+    nullable: true,
+    description: "최신 블록에 기록된 생성 시각. RPC가 끊겼으면 null",
+  })
+  latestBlockTime!: string | null;
+
   @ApiProperty({ type: Number })
   transactionCount!: number;
 

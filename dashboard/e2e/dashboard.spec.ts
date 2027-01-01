@@ -25,6 +25,12 @@ test("지갑을 넣으면 진행률이 보이고 완료 뒤 기록이 나온다"
   await dashboard.open();
   await expect(page.getByText("BV Indexer")).toBeVisible();
   await expect(page.getByText("최신 블록 1,000")).toBeVisible();
+  const blockTime = page.locator(".chain-latest time");
+  await expect(blockTime).toHaveAttribute(
+    "datetime",
+    "2023-11-14T22:30:00.000Z",
+  );
+  await expect(blockTime).toHaveText("2023.11.15 07:30:00");
 
   await dashboard.startBackfill(WALLET);
   const job = dashboard.job("과거 수집");
@@ -375,4 +381,22 @@ test("블록 번호에 세 자리마다 쉼표를 넣고 커서를 지킨다", a
 
   await start.fill("1,0 00");
   await expect(start).toHaveValue("1,000");
+});
+
+test("처음에는 라이트로 열리고, 고른 모드를 새로고침 뒤에도 지킨다", async ({
+  dashboard,
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await dashboard.open();
+  const root = page.locator("html");
+  await expect(root).toHaveCSS("color-scheme", "light");
+
+  await page.getByRole("button", { name: "다크 모드로 바꾸기" }).click();
+  await expect(root).toHaveCSS("color-scheme", "dark");
+  await page.reload();
+  await expect(root).toHaveCSS("color-scheme", "dark");
+
+  await page.getByRole("button", { name: "라이트 모드로 바꾸기" }).click();
+  await expect(root).toHaveCSS("color-scheme", "light");
 });
