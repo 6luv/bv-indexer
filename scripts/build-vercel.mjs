@@ -29,7 +29,7 @@ if (process.env.VERCEL || !existsSync(join(dashboard, "node_modules"))) {
 run("npm", ["run", "build"], dashboard);
 
 // 접속할 주소는 prisma.config.ts가 고른다.
-if (process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL) {
+if (process.env.DATABASE_URL) {
   run("npx", ["prisma", "migrate", "deploy"]);
 }
 

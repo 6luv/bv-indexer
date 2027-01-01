@@ -9,7 +9,7 @@ export default defineConfig({
     path: "prisma/migrations",
   },
   datasource: {
-    // Neon에서는 연결을 나눠 쓰지 않는 주소로 테이블을 바꿔야 한다.
-    url: process.env["DATABASE_URL_UNPOOLED"] ?? process.env["DATABASE_URL"],
+    // Neon의 -pooler 주소는 연결을 나눠 써서, 테이블을 바꿀 때는 직접 연결한다.
+    url: process.env["DATABASE_URL"]?.replace("-pooler.", "."),
   },
 });
