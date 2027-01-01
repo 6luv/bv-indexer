@@ -153,6 +153,7 @@ prisma                    # DB 스키마와 마이그레이션
 | `GET /api/indexer/status` | RPC 연결, 최신 블록, 저장된 개수 |
 | `GET /api/wallets` | 수집한 지갑과 읽은 구간 |
 | `GET /api/transfers` | 전송 기록 |
+| `GET /api/transfers/blocks` | 블록별 IN·OUT 전송 수. 한 번에 최대 2,000블록 |
 
 ### 수집 시작
 

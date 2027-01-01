@@ -40,6 +40,10 @@ test("지갑을 넣으면 진행률이 보이고 완료 뒤 기록이 나온다"
 
   const { rows, transfers } = dashboard;
   await expect(rows).toHaveCount(5);
+  // 나에게 보낸 기록은 IN과 OUT에 모두 센다.
+  await expect(
+    transfers.getByRole("img", { name: /IN 3건, OUT 3건$/ }),
+  ).toBeVisible();
   await expect(transfers.getByRole("columnheader")).toHaveText([...COLUMNS]);
 
   // 최신 기록이 위에 온다. 방향은 배지로 보여 주고 금액에는 부호가 없다.
@@ -119,6 +123,9 @@ test("방향과 토큰으로 걸러 본다", async ({ dashboard }) => {
   await token.press("Enter");
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText(short(UNKNOWN_TOKEN));
+  await expect(
+    transfers.getByRole("img", { name: /IN 0건, OUT 1건$/ }),
+  ).toBeVisible();
 
   await token.fill(DEMO_TOKEN);
   await token.press("Enter");

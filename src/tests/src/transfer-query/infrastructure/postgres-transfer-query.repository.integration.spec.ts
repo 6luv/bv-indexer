@@ -177,6 +177,26 @@ describe("전송 기록 조회", () => {
     ]);
   });
 
+  it("블록별로 받은 전송과 보낸 전송을 세야 한다.", async () => {
+    const received = { fromAddress: other, toAddress: wallet };
+    await saveTransfer(4n, 0);
+    await saveTransfer(5n, 0, received);
+    await saveTransfer(5n, 1, received);
+    await saveTransfer(5n, 2, { tokenAddress: tokenB });
+    await saveTransfer(8n, 0, { toAddress: wallet });
+    await saveTransfer(9n, 0, { fromAddress: other, toAddress: other });
+    await saveTransfer(10n, 0);
+
+    const range = { walletAddress: wallet, fromBlock: 5n, toBlock: 9n };
+    await expect(repository.countTransfersByBlock(range)).resolves.toEqual([
+      { blockNumber: 5n, received: 2, sent: 1 },
+      { blockNumber: 8n, received: 1, sent: 1 },
+    ]);
+    await expect(
+      repository.countTransfersByBlock({ ...range, tokenAddress: tokenB }),
+    ).resolves.toEqual([{ blockNumber: 5n, received: 0, sent: 1 }]);
+  });
+
   it("지갑은 주소순, 구간은 블록순으로 돌려줘야 한다.", async () => {
     await prisma.indexedRange.createMany({
       data: [

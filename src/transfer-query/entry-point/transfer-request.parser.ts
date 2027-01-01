@@ -5,6 +5,7 @@ import {
   rejectRequest,
 } from "@/sync/entry-point/sync-request.parser";
 import {
+  BlockTransferFilter,
   TransferCursor,
   TransferDirection,
   TransferFilter,
@@ -12,6 +13,7 @@ import {
 
 export const DEFAULT_LIMIT = 50;
 export const MAX_LIMIT = 100;
+export const MAX_BLOCK_SPAN = 2000;
 // log_index 컬럼(INTEGER)의 최댓값
 const MAX_LOG_INDEX = 2_147_483_647;
 
@@ -40,6 +42,15 @@ function parseCursor(value: unknown): TransferCursor {
   return { blockNumber: BigInt(match[1]), logIndex };
 }
 
+function checkBlockOrder(fromBlock: bigint, toBlock: bigint): void {
+  if (fromBlock > toBlock) {
+    rejectRequest(
+      "fromBlock",
+      "fromBlock must be less than or equal to toBlock",
+    );
+  }
+}
+
 export function parseTransferFilter(
   query: Record<string, unknown>,
 ): TransferFilter {
@@ -66,15 +77,27 @@ export function parseTransferFilter(
     filter.cursor = parseCursor(query.cursor);
   }
 
-  if (
-    filter.fromBlock !== undefined &&
-    filter.toBlock !== undefined &&
-    filter.fromBlock > filter.toBlock
-  ) {
-    rejectRequest(
-      "fromBlock",
-      "fromBlock must be less than or equal to toBlock",
-    );
+  if (filter.fromBlock !== undefined && filter.toBlock !== undefined) {
+    checkBlockOrder(filter.fromBlock, filter.toBlock);
+  }
+  return filter;
+}
+
+export function parseBlockTransferFilter(
+  query: Record<string, unknown>,
+): BlockTransferFilter {
+  const filter: BlockTransferFilter = {
+    walletAddress: parseWalletAddress(query.wallet, "wallet"),
+    fromBlock: parseBlockNumber(query.fromBlock, "fromBlock"),
+    toBlock: parseBlockNumber(query.toBlock, "toBlock"),
+  };
+
+  if (query.token !== undefined) {
+    filter.tokenAddress = parseWalletAddress(query.token, "token");
+  }
+  checkBlockOrder(filter.fromBlock, filter.toBlock);
+  if (filter.toBlock - filter.fromBlock >= BigInt(MAX_BLOCK_SPAN)) {
+    rejectRequest("toBlock", `block range must be at most ${MAX_BLOCK_SPAN}`);
   }
   return filter;
 }

@@ -1,5 +1,8 @@
 import { BadRequestException } from "@nestjs/common";
-import { parseTransferFilter } from "@/transfer-query/entry-point/transfer-request.parser";
+import {
+  parseBlockTransferFilter,
+  parseTransferFilter,
+} from "@/transfer-query/entry-point/transfer-request.parser";
 
 describe("전송 기록 조회 요청 검사", () => {
   const wallet = "0x" + "a".repeat(40);
@@ -95,9 +98,34 @@ describe("전송 기록 조회 요청 검사", () => {
     });
   });
 
-  function rejectionOf(query: Record<string, unknown>) {
+  it("블록별 조회는 2,000블록까지 받아야 한다.", () => {
+    expect(
+      parseBlockTransferFilter({ wallet, token, fromBlock: "1", toBlock: "2000" }),
+    ).toEqual({
+      walletAddress: wallet,
+      tokenAddress: token,
+      fromBlock: 1n,
+      toBlock: 2000n,
+    });
+  });
+
+  it.each([
+    ["fromBlock", { toBlock: "9" }],
+    ["toBlock", { fromBlock: "1" }],
+    ["fromBlock", { fromBlock: "10", toBlock: "9" }],
+    ["toBlock", { fromBlock: "1", toBlock: "2001" }],
+  ])("블록별 조회에서 %s가 잘못되면 거절해야 한다. %p", (field, query) => {
+    expect(
+      rejectionOf({ wallet, ...query }, parseBlockTransferFilter),
+    ).toMatchObject({ code: "INVALID_REQUEST", field });
+  });
+
+  function rejectionOf(
+    query: Record<string, unknown>,
+    parse: (query: Record<string, unknown>) => unknown = parseTransferFilter,
+  ) {
     try {
-      parseTransferFilter(query);
+      parse(query);
     } catch (error) {
       expect(error).toBeInstanceOf(BadRequestException);
       return (error as BadRequestException).getResponse();

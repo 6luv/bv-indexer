@@ -1,5 +1,11 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { api, type Transfer, type TransferQuery } from "./api";
+import {
+  api,
+  type BlockRange,
+  type Transfer,
+  type TransferQuery,
+} from "./api";
+import { BlockFlow } from "./BlockFlow";
 import { Choice } from "./Choice";
 import { Field } from "./Field";
 import {
@@ -49,6 +55,7 @@ async function loadPages(
 type TransferListProps = {
   wallets: string[];
   wallet: string | null;
+  ranges: BlockRange[];
   onWalletChange: (wallet: string) => void;
   transferCount: number;
   version: number;
@@ -58,6 +65,7 @@ type TransferListProps = {
 export function TransferList({
   wallets,
   wallet,
+  ranges,
   onWalletChange,
   transferCount,
   version,
@@ -164,7 +172,16 @@ export function TransferList({
         ) : !isTokenValid ? null : !current ? (
           <p className="empty">불러오는 중입니다.</p>
         ) : current.items.length > 0 ? (
-          <TransferTable items={current.items} />
+          <>
+            <BlockFlow
+              wallet={wallet}
+              token={token}
+              direction={direction}
+              ranges={ranges}
+              version={version}
+            />
+            <TransferTable items={current.items} />
+          </>
         ) : (
           !current.error && (
             <p className="empty">

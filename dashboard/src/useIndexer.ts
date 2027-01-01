@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, type IndexerStatus, type Job } from "./api";
+import {
+  api,
+  ApiError,
+  type BlockRange,
+  type IndexerStatus,
+  type Job,
+} from "./api";
 
 const POLLING_INTERVAL_MS = 3000;
 
@@ -7,6 +13,8 @@ type IndexerState = {
   status: IndexerStatus | null;
   jobs: Job[];
   wallets: string[];
+  // 지갑별로 읽은 블록 구간
+  ranges: Record<string, BlockRange[]>;
   // 한 번이라도 응답을 받기 전에는 null
   isServerUp: boolean | null;
   // 새로 확인할 때마다 커진다. 전송 목록을 다시 불러오는 데 쓴다.
@@ -19,6 +27,7 @@ export function useIndexer() {
     status: null,
     jobs: [],
     wallets: [],
+    ranges: {},
     isServerUp: null,
     version: 0,
   });
@@ -38,6 +47,9 @@ export function useIndexer() {
         status,
         jobs: jobs.items,
         wallets: [...new Set(addresses)],
+        ranges: Object.fromEntries(
+          wallets.items.map(({ address, ranges }) => [address, ranges]),
+        ),
         isServerUp: true,
         version: previous.version + 1,
       }));

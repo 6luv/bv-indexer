@@ -585,6 +585,7 @@ describe("인덱싱 전체 흐름", () => {
       "/api/indexer/jobs/{id}/stop",
       "/api/indexer/status",
       "/api/transfers",
+      "/api/transfers/blocks",
       "/api/wallets",
     ]);
   });

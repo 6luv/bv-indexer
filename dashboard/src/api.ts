@@ -43,7 +43,13 @@ export type Transfer = {
 };
 
 export type TransferPage = { items: Transfer[]; nextCursor: string | null };
-export type Wallet = { address: string };
+export type BlockRange = { fromBlock: number; toBlock: number };
+export type Wallet = { address: string; ranges: BlockRange[] };
+export type BlockTransferCount = {
+  blockNumber: number;
+  received: number;
+  sent: number;
+};
 
 export type TransferQuery = {
   wallet: string;
@@ -114,5 +120,22 @@ export const api = {
     if (token) params.set("token", token);
     if (cursor) params.set("cursor", cursor);
     return request<TransferPage>(`/transfers?${params}`, { signal });
+  },
+  getBlockCounts: (
+    wallet: string,
+    token: string,
+    { fromBlock, toBlock }: BlockRange,
+    signal: AbortSignal,
+  ) => {
+    const params = new URLSearchParams({
+      wallet,
+      fromBlock: String(fromBlock),
+      toBlock: String(toBlock),
+    });
+    if (token) params.set("token", token);
+    return request<{ items: BlockTransferCount[] }>(
+      `/transfers/blocks?${params}`,
+      { signal },
+    );
   },
 };

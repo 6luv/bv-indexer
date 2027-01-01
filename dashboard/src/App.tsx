@@ -5,9 +5,11 @@ import { TransferList } from "./TransferList";
 import { useIndexer } from "./useIndexer";
 
 export function App() {
-  const { status, jobs, wallets, isServerUp, version, refresh } = useIndexer();
+  const { status, jobs, wallets, ranges, isServerUp, version, refresh } =
+    useIndexer();
   const [selectedWallet, setSelectedWallet] = useState<string | null>(null);
 
+  const wallet = selectedWallet ?? wallets[0] ?? null;
   const latestBlock = status?.latestBlock ?? null;
   const isConnected = isServerUp === true && status?.rpcConnected === true;
 
@@ -48,7 +50,8 @@ export function App() {
         <JobList jobs={jobs} onChanged={refresh} />
         <TransferList
           wallets={wallets}
-          wallet={selectedWallet ?? wallets[0] ?? null}
+          wallet={wallet}
+          ranges={(wallet && ranges[wallet]) || []}
           onWalletChange={setSelectedWallet}
           transferCount={status?.transferCount ?? 0}
           version={version}

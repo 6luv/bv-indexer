@@ -14,10 +14,13 @@ import {
 } from "../domain/transfer-query.repository";
 import {
   DEFAULT_LIMIT,
+  MAX_BLOCK_SPAN,
   MAX_LIMIT,
+  parseBlockTransferFilter,
   parseTransferFilter,
 } from "./transfer-request.parser";
 import {
+  BlockTransferCountListResponse,
   TransferListResponse,
   TransferResponse,
   WalletListResponse,
@@ -98,6 +101,39 @@ export class TransferController {
         last && transfers.length > filter.limit
           ? `${last.blockNumber}:${last.logIndex}`
           : null,
+    };
+  }
+
+  @Get("transfers/blocks")
+  @ApiOperation({ summary: "블록별로 받은 전송과 보낸 전송 수 조회" })
+  @ApiQuery({ name: "wallet", type: String, description: "지갑 주소" })
+  @ApiQuery({
+    name: "token",
+    type: String,
+    required: false,
+    description: "토큰 컨트랙트 주소",
+  })
+  @ApiQuery({ name: "fromBlock", type: Number })
+  @ApiQuery({
+    name: "toBlock",
+    type: Number,
+    description: `한 번에 최대 ${MAX_BLOCK_SPAN}블록`,
+  })
+  @ApiOkResponse({ type: BlockTransferCountListResponse })
+  @ApiBadRequestResponse({ type: ErrorResponse })
+  async getBlockCounts(
+    @Query() query: Record<string, unknown>,
+  ): Promise<BlockTransferCountListResponse> {
+    const counts = await this.transferQueryRepository.countTransfersByBlock(
+      parseBlockTransferFilter(query),
+    );
+
+    return {
+      items: counts.map(({ blockNumber, received, sent }) => ({
+        blockNumber: Number(blockNumber),
+        received,
+        sent,
+      })),
     };
   }
 

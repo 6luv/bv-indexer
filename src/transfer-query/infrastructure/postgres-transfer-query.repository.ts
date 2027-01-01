@@ -2,6 +2,8 @@ import { Injectable } from "@nestjs/common";
 import { Prisma } from "@/generated/prisma";
 import { prisma } from "@/shared/database/prisma-client";
 import {
+  BlockTransferCount,
+  BlockTransferFilter,
   IndexedWallet,
   TransferFilter,
   TransferQueryRepository,
@@ -15,7 +17,12 @@ type TransferRow = Omit<TransferRecord, "token"> & {
   tokenDecimals: number | null;
 };
 
-function toConditions(filter: TransferFilter): Prisma.Sql {
+function toConditions(
+  filter: Pick<
+    TransferFilter,
+    "tokenAddress" | "fromBlock" | "toBlock" | "cursor"
+  >,
+): Prisma.Sql {
   const { tokenAddress, fromBlock, toBlock, cursor } = filter;
   const conditions: Prisma.Sql[] = [];
 
@@ -98,6 +105,29 @@ export class PostgresTransferQueryRepository implements TransferQueryRepository 
         },
       }),
     );
+  }
+
+  async countTransfersByBlock(
+    filter: BlockTransferFilter,
+  ): Promise<BlockTransferCount[]> {
+    const { walletAddress } = filter;
+    const conditions = toConditions(filter);
+
+    return prisma.$queryRaw<BlockTransferCount[]>`
+      SELECT
+        block_number AS "blockNumber",
+        SUM(received)::int AS "received",
+        SUM(sent)::int AS "sent"
+      FROM (
+        SELECT block_number, 1 AS received, 0 AS sent FROM transfer_events
+        WHERE to_address = ${walletAddress} ${conditions}
+        UNION ALL
+        SELECT block_number, 0 AS received, 1 AS sent FROM transfer_events
+        WHERE from_address = ${walletAddress} ${conditions}
+      ) counted
+      GROUP BY block_number
+      ORDER BY block_number
+    `;
   }
 
   async findWallets(): Promise<IndexedWallet[]> {

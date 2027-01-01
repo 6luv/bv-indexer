@@ -29,7 +29,11 @@ describe("TransferController", () => {
   let controller: TransferController;
 
   beforeEach(() => {
-    repository = { findTransfers: jest.fn(), findWallets: jest.fn() };
+    repository = {
+      findTransfers: jest.fn(),
+      countTransfersByBlock: jest.fn(),
+      findWallets: jest.fn(),
+    };
     controller = new TransferController(repository);
   });
 
@@ -104,6 +108,21 @@ describe("TransferController", () => {
       response: { field: "wallet" },
     });
     expect(repository.findTransfers).not.toHaveBeenCalled();
+  });
+
+  it("블록별 전송 수를 숫자로 돌려줘야 한다.", async () => {
+    repository.countTransfersByBlock.mockResolvedValue([
+      { blockNumber: 7n, received: 2, sent: 1 },
+    ]);
+
+    await expect(
+      controller.getBlockCounts({ wallet, fromBlock: "1", toBlock: "9" }),
+    ).resolves.toEqual({ items: [{ blockNumber: 7, received: 2, sent: 1 }] });
+    expect(repository.countTransfersByBlock).toHaveBeenCalledWith({
+      walletAddress: wallet,
+      fromBlock: 1n,
+      toBlock: 9n,
+    });
   });
 
   it("지갑별로 읽은 구간을 숫자로 돌려줘야 한다.", async () => {

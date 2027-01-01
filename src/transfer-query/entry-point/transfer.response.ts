@@ -64,6 +64,22 @@ export class TransferListResponse {
   nextCursor!: string | null;
 }
 
+export class BlockTransferCountResponse {
+  @ApiProperty({ type: Number })
+  blockNumber!: number;
+
+  @ApiProperty({ type: Number, description: "받은 전송 수 (IN)" })
+  received!: number;
+
+  @ApiProperty({ type: Number, description: "보낸 전송 수 (OUT)" })
+  sent!: number;
+}
+
+export class BlockTransferCountListResponse {
+  @ApiProperty({ type: [BlockTransferCountResponse] })
+  items!: BlockTransferCountResponse[];
+}
+
 export class BlockRangeResponse {
   @ApiProperty({ type: Number })
   fromBlock!: number;
