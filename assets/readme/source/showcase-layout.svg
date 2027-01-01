@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1036" viewBox="0 0 1200 1036" role="img" aria-labelledby="title desc">
+  <title id="title">BV Indexer 주요 화면</title>
+  <desc id="desc">수집 시작, 작업 상황, 블록별 흐름, 전송 기록의 실제 화면</desc>
+  <defs><clipPath id="cell"><rect y="48" width="540" height="400" rx="10"/></clipPath></defs>
+  <rect width="1200" height="1036" rx="20" fill="#1a1e28"/>
+  <g transform="translate(48 48)"><path d="M4.5 4H18V17.5L13.5 22H0V8.5Z" fill="#5ff0c4"/><text x="30" y="25" font-size="30" font-weight="700" fill="#fff" font-family="'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Segoe UI', sans-serif">수집 시작</text>
+    <g clip-path="url(#cell)"><rect y="48" width="540" height="400" fill="#0b0d14"/><svg y="48" width="540" height="400" viewBox="8 139 604 447.4"><image href="still-start-620.png" width="620" height="610"/></svg></g>
+  </g>
+  <g transform="translate(612 48)"><path d="M4.5 4H18V17.5L13.5 22H0V8.5Z" fill="#5ff0c4"/><text x="30" y="25" font-size="30" font-weight="700" fill="#fff" font-family="'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Segoe UI', sans-serif">작업 상황</text>
+    <g clip-path="url(#cell)"><rect y="48" width="540" height="400" fill="#0b0d14"/><svg y="48" width="540" height="400" viewBox="8 44 604 447.4"><image href="still-jobs-620.png" width="620" height="437"/></svg></g>
+  </g>
+  <g transform="translate(48 540)"><path d="M4.5 4H18V17.5L13.5 22H0V8.5Z" fill="#5ff0c4"/><text x="30" y="25" font-size="30" font-weight="700" fill="#fff" font-family="'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Segoe UI', sans-serif">블록별 흐름</text>
+    <g clip-path="url(#cell)"><rect y="48" width="540" height="400" fill="#0b0d14"/><svg y="48" width="540" height="400" viewBox="8 52 604 447.4"><image href="still-transfers-620.png" width="620" height="1132"/></svg></g>
+  </g>
+  <g transform="translate(612 540)"><path d="M4.5 4H18V17.5L13.5 22H0V8.5Z" fill="#5ff0c4"/><text x="30" y="25" font-size="30" font-weight="700" fill="#fff" font-family="'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Segoe UI', sans-serif">전송 기록</text>
+    <g clip-path="url(#cell)"><rect y="48" width="540" height="400" fill="#0b0d14"/><svg y="48" width="540" height="400" viewBox="8 500.5 604 447.4"><image href="still-transfers-620.png" width="620" height="1132"/></svg></g>
+  </g>
+</svg>
