@@ -6,6 +6,8 @@ import { BlockReader } from "./block-reader.protocol";
 export const VISITOR_CHAIN_READERS = Symbol("VISITOR_CHAIN_READERS");
 
 export type ChainReaders = {
+  // 키가 거절되면 오류가 발생한다.
+  checkConnection(): Promise<void>;
   blockReader: BlockReader;
   logReader: LogReader;
   transactionReader: TransactionReader;

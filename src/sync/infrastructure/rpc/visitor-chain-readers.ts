@@ -13,6 +13,7 @@ export const createVisitorChainReaders: CreateChainReaders = (infuraApiKey) => {
   const client = new ViemBlockchainClient([`${getInfuraUrl()}/${infuraApiKey}`]);
 
   return {
+    checkConnection: () => client.checkConnection(),
     blockReader: new BlockchainBlockReader(client),
     logReader: new BlockchainLogReader(client),
     transactionReader: new BlockchainTransactionReader(client),

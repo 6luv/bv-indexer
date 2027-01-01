@@ -110,6 +110,18 @@ describe("방문자 키로 수집", () => {
     expect(await prisma.syncJob.count()).toBe(0);
   });
 
+  it("실행하다가 키가 거절되면 400으로 알려야 한다.", async () => {
+    const { body: job } = await request("POST", "indexer/backfill", {
+      body: BACKFILL,
+    });
+    rpc.apiKey = "f".repeat(32);
+    const result = await request("POST", `indexer/jobs/${job.id}/run`);
+    expect(result).toMatchObject({
+      status: 400,
+      body: { code: "INVALID_API_KEY" },
+    });
+  });
+
   it("다른 방문자의 작업과 지갑은 보이지 않아야 한다.", async () => {
     const { body: job } = await request("POST", "indexer/backfill", {
       body: BACKFILL,

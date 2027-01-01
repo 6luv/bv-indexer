@@ -138,7 +138,7 @@ export class SyncController {
     @Body() body: Partial<StartBackfillRequest> | undefined,
     @Headers() headers: VisitorHeaders = {},
   ): Promise<SyncJobResponse> {
-    const visitor = this.findVisitor(headers);
+    const visitor = await this.findVisitor(headers);
     const walletAddress = parseWalletAddress(body?.targetWalletAddress);
     const startBlock = parseBlockNumber(body?.startBlock, "startBlock");
     const endBlock = parseBlockNumber(body?.endBlock, "endBlock");
@@ -192,7 +192,7 @@ export class SyncController {
     @Body() body: Partial<StartForwardfillRequest> | undefined,
     @Headers() headers: VisitorHeaders = {},
   ): Promise<SyncJobResponse> {
-    const visitor = this.findVisitor(headers);
+    const visitor = await this.findVisitor(headers);
     const walletAddress = parseWalletAddress(body?.targetWalletAddress);
     const pollingIntervalMs = parsePositiveInteger(
       body?.pollingIntervalMs ?? 3000,
@@ -229,8 +229,8 @@ export class SyncController {
     @Param("id") id: string,
     @Headers() headers: VisitorHeaders = {},
   ): Promise<SyncJobResponse> {
-    const visitor = this.findVisitor(headers);
     const job = await this.findJob(id, headers);
+    const visitor = await this.findVisitor(headers);
     // 내 컴퓨터에서 켠 서버는 작업을 알아서 실행한다.
     if (!visitor) return this.toResponse(job);
 
@@ -273,13 +273,15 @@ export class SyncController {
   }
 
   // 공개 서버가 아니면 null이다.
-  private findVisitor(headers: VisitorHeaders): Visitor | null {
+  private async findVisitor(headers: VisitorHeaders): Promise<Visitor | null> {
     if (!isVisitorMode()) return null;
 
     const apiKey = parseApiKey(headers["x-infura-key"]);
     const ownerHash = toOwnerHash(headers["x-visitor-id"]);
     if (!ownerHash) rejectRequest("visitorId", "x-visitor-id must be a UUID");
-    return { ownerHash, readers: this.createChainReaders(apiKey) };
+    const readers = this.createChainReaders(apiKey);
+    await readers.checkConnection();
+    return { ownerHash, readers };
   }
 
   // 공개 서버에서는 다른 방문자의 작업을 없는 작업으로 본다.
@@ -311,7 +313,7 @@ export class SyncController {
         : lastProcessedBlock + 1n;
     }
 
-    // 키가 맞는지도 여기서 확인된다. 너무 오래 쉰 지갑은 최신 블록부터 다시 시작한다.
+    // 너무 오래 쉰 지갑은 최신 블록부터 다시 시작한다.
     const latestBlock = await visitor.readers.blockReader.getLatestBlockNumber();
     return lastProcessedBlock === null ||
       latestBlock - lastProcessedBlock > VISITOR_MAX_BLOCKS

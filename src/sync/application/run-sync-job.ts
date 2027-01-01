@@ -14,7 +14,10 @@ import { ChainReorgService } from "./chain-reorg.service";
 import { RunBackfillService } from "./run-backfill.service";
 import { RunForwardfillService } from "./run-forwardfill.service";
 
-type Dependencies = Omit<ChainReaders, "tokenMetadataReader"> & {
+type Dependencies = Pick<
+  ChainReaders,
+  "blockReader" | "logReader" | "transactionReader"
+> & {
   syncJobRepository: SyncJobRepository;
   indexedBlockRepository: IndexedBlockRepository;
   transferEventDecoder: Erc20TransferEventDecoder;

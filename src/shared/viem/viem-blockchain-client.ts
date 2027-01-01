@@ -167,6 +167,11 @@ export class ViemBlockchainClient implements BlockchainClient {
     createLogNode(url, this.rpcUrls.length > 1 ? 0 : undefined),
   );
 
+  // 묶음 요청에는 키가 틀려도 HTTP 200으로 답하는 노드가 있어서 하나만 따로 보낸다.
+  async checkConnection(): Promise<void> {
+    await this.tokenClient.getChainId();
+  }
+
   async getLatestBlockNumber(): Promise<bigint> {
     // viem이 몇 초 동안 이전 번호를 돌려주지 않게 캐시를 끈다.
     return this.client.getBlockNumber({ cacheTime: 0 });

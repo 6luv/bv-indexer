@@ -48,7 +48,10 @@ describe("SyncController", () => {
       run: jest.fn().mockResolvedValue(createSyncJob()),
       stopAbandoned: jest.fn(),
     } as unknown as jest.Mocked<VisitorSyncService>;
-    createChainReaders = jest.fn().mockReturnValue({ blockReader });
+    createChainReaders = jest.fn().mockReturnValue({
+      blockReader,
+      checkConnection: jest.fn(),
+    });
 
     controller = new SyncController(
       syncJobRunner,

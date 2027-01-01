@@ -79,8 +79,10 @@ export class FakeRpc {
           return;
         }
         if (this.apiKey !== null && !request.url?.endsWith(`/${this.apiKey}`)) {
-          response.writeHead(401);
-          response.end("invalid project id");
+          // Infura는 묶음 요청이면 틀린 키도 HTTP 200으로 답한다.
+          const isBatch = body.startsWith("[");
+          response.writeHead(isBatch ? 200 : 401);
+          response.end(isBatch ? "[account disabled\n]" : "account disabled");
           return;
         }
         const parsed = JSON.parse(body);
@@ -153,6 +155,8 @@ export class FakeRpc {
     });
 
     switch (method) {
+      case "eth_chainId":
+        return ok("0x1");
       case "eth_blockNumber":
         return ok(hex(this.latestBlock));
 
