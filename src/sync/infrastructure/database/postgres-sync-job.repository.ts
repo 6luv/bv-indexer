@@ -23,6 +23,7 @@ function toSyncJob(row: SyncJobRow): SyncJob {
     pollingIntervalMs: row.pollingIntervalMs,
     lastProcessedBlock: row.lastProcessedBlock,
     lastError: row.lastError,
+    ownerHash: row.ownerHash,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -58,6 +59,29 @@ export class PostgresSyncJobRepository implements SyncJobRepository {
     });
   }
 
+  async updateActive(
+    id: string,
+    status: SyncJob["status"],
+    lastError?: string,
+  ): Promise<boolean> {
+    const { count } = await prisma.syncJob.updateMany({
+      where: { id, status: { in: ["RUNNING", "RETRYING"] } },
+      data: { status, lastError: lastError ?? null },
+    });
+    return count > 0;
+  }
+
+  async stopOwnedBefore(time: Date): Promise<void> {
+    await prisma.syncJob.updateMany({
+      where: {
+        ownerHash: { not: null },
+        status: { in: ["RUNNING", "RETRYING"] },
+        updatedAt: { lt: time },
+      },
+      data: { status: "STOPPED" },
+    });
+  }
+
   async findById(id: string): Promise<SyncJob | null> {
     const row = await prisma.syncJob.findUnique({ where: { id } });
     return row ? toSyncJob(row) : null;
@@ -71,14 +95,22 @@ export class PostgresSyncJobRepository implements SyncJobRepository {
     return rows.map(toSyncJob);
   }
 
-  async findRecent(limit: number): Promise<SyncJob[]> {
-    const active = await this.findActive();
-    const finished = await prisma.syncJob.findMany({
-      where: { status: { notIn: ["RUNNING", "RETRYING"] } },
+  async findRecent(
+    limit: number,
+    ownerHash: string | null,
+  ): Promise<SyncJob[]> {
+    const visible = { OR: [{ ownerHash: null }, { ownerHash }] };
+    const active = await prisma.syncJob.findMany({
+      where: { ...visible, status: { in: ["RUNNING", "RETRYING"] } },
       orderBy: { createdAt: "desc" },
       take: limit,
     });
-    return [...active.reverse(), ...finished.map(toSyncJob)].slice(0, limit);
+    const finished = await prisma.syncJob.findMany({
+      where: { ...visible, status: { notIn: ["RUNNING", "RETRYING"] } },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+    });
+    return [...active, ...finished].slice(0, limit).map(toSyncJob);
   }
 
   async findLastProcessedBlock(

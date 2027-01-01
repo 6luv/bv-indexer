@@ -218,6 +218,28 @@ section {
   font-size: 16px;
 }
 
+.api-key {
+  grid-area: 2 / 1 / 3 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 20px;
+}
+
+.api-key .field {
+  grid-template-columns: auto minmax(0, 320px);
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.api-key .field-error {
+  grid-column: 1 / -1;
+}
+
+.api-key + .start-options {
+  grid-row: 3;
+}
+
 .start-options {
   grid-area: 2 / 1 / 3 / -1;
   display: flex;
@@ -867,11 +889,13 @@ a:hover {
     font-size: 24px;
   }
 
+  .api-key,
   .start-options,
   .start-form .primary {
     grid-area: auto;
   }
 
+  .api-key,
   .start-options,
   .block-range {
     display: grid;
@@ -884,6 +908,7 @@ a:hover {
     gap: 12px;
   }
 
+  .api-key .field,
   .block-range .field {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -3,6 +3,7 @@ import {
   ConflictException,
   Controller,
   Get,
+  Headers,
   HttpCode,
   Inject,
   NotFoundException,
@@ -20,6 +21,7 @@ import {
 } from "@nestjs/swagger";
 import { ErrorResponse } from "@/shared/error/error.response";
 import { JobType } from "@/shared/types/job-type.enum";
+import { isVisitorMode, toOwnerHash } from "@/shared/visitor";
 import {
   TRANSACTION_REPOSITORY,
   TransactionRepository,
@@ -30,16 +32,23 @@ import {
 } from "@/transfer-indexing/domain/repository/transfer-event.repository";
 import { GetSyncJobsService } from "../application/get-sync-jobs.service";
 import { SyncJobRunner } from "../application/sync-job-runner.service";
+import { VisitorSyncService } from "../application/visitor-sync.service";
 import { NewSyncJob, SyncJob } from "../domain/model/sync-job";
 import {
   BLOCK_READER,
   BlockReader,
 } from "../domain/protocol/block-reader.protocol";
 import {
+  ChainReaders,
+  CreateChainReaders,
+  VISITOR_CHAIN_READERS,
+} from "../domain/protocol/chain-readers.protocol";
+import {
   SYNC_JOB_REPOSITORY,
   SyncJobRepository,
 } from "../domain/repository/sync-job.repository";
 import {
+  parseApiKey,
   parseBlockNumber,
   parsePositiveInteger,
   parseWalletAddress,
@@ -55,6 +64,15 @@ import {
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 // RPC가 응답하지 않아도 상태는 바로 보여 준다.
 const STATUS_RPC_TIMEOUT_MS = 3000;
+// 공개 서버에서 한 번에 읽을 수 있는 블록 수
+const VISITOR_MAX_BLOCKS = 10_000n;
+const VISITOR_MAX_BATCH_SIZE = 1_000;
+
+type VisitorHeaders = {
+  "x-infura-key"?: string | undefined;
+  "x-visitor-id"?: string | undefined;
+};
+type Visitor = { ownerHash: string; readers: ChainReaders };
 
 @ApiTags("수집")
 @Controller("api/indexer")
@@ -72,6 +90,10 @@ export class SyncController {
     private readonly transactionRepository: TransactionRepository,
     @Inject(TRANSFER_EVENT_REPOSITORY)
     private readonly transferEventRepository: TransferEventRepository,
+    @Inject(VisitorSyncService)
+    private readonly visitorSync: VisitorSyncService,
+    @Inject(VISITOR_CHAIN_READERS)
+    private readonly createChainReaders: CreateChainReaders,
   ) {}
 
   @Get("status")
@@ -85,6 +107,7 @@ export class SyncController {
     ]);
 
     return {
+      needsApiKey: isVisitorMode(),
       rpcConnected: latestBlock !== null,
       latestBlock,
       transactionCount,
@@ -95,8 +118,13 @@ export class SyncController {
   @Get("jobs")
   @ApiOperation({ summary: "작업 목록과 진행 상황 (최근 50개)" })
   @ApiOkResponse({ type: SyncJobListResponse })
-  async getJobs(): Promise<SyncJobListResponse> {
-    const jobs = await this.getSyncJobs.getRecent();
+  async getJobs(
+    @Headers() headers: VisitorHeaders = {},
+  ): Promise<SyncJobListResponse> {
+    if (isVisitorMode()) await this.visitorSync.stopAbandoned();
+    const jobs = await this.getSyncJobs.getRecent(
+      toOwnerHash(headers["x-visitor-id"]),
+    );
     return { items: jobs.map(SyncJobResponse.from) };
   }
 
@@ -108,14 +136,16 @@ export class SyncController {
   @ApiConflictResponse({ type: ErrorResponse })
   async backfill(
     @Body() body: Partial<StartBackfillRequest> | undefined,
+    @Headers() headers: VisitorHeaders = {},
   ): Promise<SyncJobResponse> {
+    const visitor = this.findVisitor(headers);
     const walletAddress = parseWalletAddress(body?.targetWalletAddress);
     const startBlock = parseBlockNumber(body?.startBlock, "startBlock");
     const endBlock = parseBlockNumber(body?.endBlock, "endBlock");
     const batchSize = parsePositiveInteger(
       body?.batchSize ?? 100,
       "batchSize",
-      10_000,
+      visitor ? VISITOR_MAX_BATCH_SIZE : 10_000,
     );
 
     if (startBlock > endBlock) {
@@ -125,8 +155,16 @@ export class SyncController {
       );
     }
 
+    if (visitor && endBlock - startBlock >= VISITOR_MAX_BLOCKS) {
+      rejectRequest(
+        "startBlock",
+        `Block range must be at most ${VISITOR_MAX_BLOCKS} blocks`,
+      );
+    }
+
     // 확정되지 않은 블록은 바뀔 수 있어서 새 블록 확인에서만 읽는다.
-    const finalizedBlock = await this.blockReader.getFinalizedBlockNumber();
+    const blockReader = visitor?.readers.blockReader ?? this.blockReader;
+    const finalizedBlock = await blockReader.getFinalizedBlockNumber();
     if (endBlock > finalizedBlock) {
       rejectRequest(
         "endBlock",
@@ -141,7 +179,7 @@ export class SyncController {
       endBlock,
       batchSize,
       pollingIntervalMs: null,
-    });
+    }, visitor);
   }
 
   @Post("forwardfill")
@@ -152,7 +190,9 @@ export class SyncController {
   @ApiConflictResponse({ type: ErrorResponse })
   async forwardfill(
     @Body() body: Partial<StartForwardfillRequest> | undefined,
+    @Headers() headers: VisitorHeaders = {},
   ): Promise<SyncJobResponse> {
+    const visitor = this.findVisitor(headers);
     const walletAddress = parseWalletAddress(body?.targetWalletAddress);
     const pollingIntervalMs = parsePositiveInteger(
       body?.pollingIntervalMs ?? 3000,
@@ -169,14 +209,32 @@ export class SyncController {
     return this.start({
       type: JobType.FORWARDFILL,
       walletAddress,
-      startBlock:
-        lastProcessedBlock === null
-          ? await this.blockReader.getLatestBlockNumber()
-          : lastProcessedBlock + 1n,
+      startBlock: await this.findNextBlock(lastProcessedBlock, visitor),
       endBlock: null,
       batchSize: null,
       pollingIntervalMs,
-    });
+    }, visitor);
+  }
+
+  @Post("jobs/:id/run")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "공개 서버에서 작업을 15초쯤 실행. 끝날 때까지 거듭 부름",
+  })
+  @ApiOkResponse({ type: SyncJobResponse })
+  @ApiBadRequestResponse({ type: ErrorResponse })
+  @ApiNotFoundResponse({ type: ErrorResponse })
+  @ApiConflictResponse({ type: ErrorResponse })
+  async runJob(
+    @Param("id") id: string,
+    @Headers() headers: VisitorHeaders = {},
+  ): Promise<SyncJobResponse> {
+    const visitor = this.findVisitor(headers);
+    const job = await this.findJob(id, headers);
+    // 내 컴퓨터에서 켠 서버는 작업을 알아서 실행한다.
+    if (!visitor) return this.toResponse(job);
+
+    return this.toResponse(await this.visitorSync.run(job, visitor.readers));
   }
 
   @Post("jobs/:id/stop")
@@ -185,18 +243,15 @@ export class SyncController {
   @ApiAcceptedResponse({ type: SyncJobResponse })
   @ApiNotFoundResponse({ type: ErrorResponse })
   @ApiConflictResponse({ type: ErrorResponse })
-  async stopJob(@Param("id") id: string): Promise<SyncJobResponse> {
-    if (!UUID.test(id)) rejectRequest("id", "id must be a job id");
-
-    const job = await this.syncJobRepository.findById(id);
-    if (!job) {
-      throw new NotFoundException({
-        ok: false,
-        code: "JOB_NOT_FOUND",
-        message: "Job not found",
-      });
-    }
-    if (!this.syncJobRunner.stop(job.id)) {
+  async stopJob(
+    @Param("id") id: string,
+    @Headers() headers: VisitorHeaders = {},
+  ): Promise<SyncJobResponse> {
+    const job = await this.findJob(id, headers);
+    const isStopped = isVisitorMode()
+      ? await this.syncJobRepository.updateActive(job.id, "STOPPED")
+      : this.syncJobRunner.stop(job.id);
+    if (!isStopped) {
       throw new ConflictException({
         ok: false,
         code: "JOB_NOT_RUNNING",
@@ -207,8 +262,61 @@ export class SyncController {
     return this.toResponse(job);
   }
 
-  private async start(newJob: NewSyncJob): Promise<SyncJobResponse> {
-    return this.toResponse(await this.syncJobRunner.start(newJob));
+  private async start(
+    newJob: NewSyncJob,
+    visitor: Visitor | null,
+  ): Promise<SyncJobResponse> {
+    const job = visitor
+      ? await this.visitorSync.start(newJob, visitor.ownerHash)
+      : await this.syncJobRunner.start(newJob);
+    return this.toResponse(job);
+  }
+
+  // 공개 서버가 아니면 null이다.
+  private findVisitor(headers: VisitorHeaders): Visitor | null {
+    if (!isVisitorMode()) return null;
+
+    const apiKey = parseApiKey(headers["x-infura-key"]);
+    const ownerHash = toOwnerHash(headers["x-visitor-id"]);
+    if (!ownerHash) rejectRequest("visitorId", "x-visitor-id must be a UUID");
+    return { ownerHash, readers: this.createChainReaders(apiKey) };
+  }
+
+  // 공개 서버에서는 다른 방문자의 작업을 없는 작업으로 본다.
+  private async findJob(id: string, headers: VisitorHeaders): Promise<SyncJob> {
+    if (!UUID.test(id)) rejectRequest("id", "id must be a job id");
+
+    const job = await this.syncJobRepository.findById(id);
+    const isMine =
+      !isVisitorMode() ||
+      (job?.ownerHash &&
+        job.ownerHash === toOwnerHash(headers["x-visitor-id"]));
+    if (!job || !isMine) {
+      throw new NotFoundException({
+        ok: false,
+        code: "JOB_NOT_FOUND",
+        message: "Job not found",
+      });
+    }
+    return job;
+  }
+
+  private async findNextBlock(
+    lastProcessedBlock: bigint | null,
+    visitor: Visitor | null,
+  ): Promise<bigint> {
+    if (!visitor) {
+      return lastProcessedBlock === null
+        ? this.blockReader.getLatestBlockNumber()
+        : lastProcessedBlock + 1n;
+    }
+
+    // 키가 맞는지도 여기서 확인된다. 너무 오래 쉰 지갑은 최신 블록부터 다시 시작한다.
+    const latestBlock = await visitor.readers.blockReader.getLatestBlockNumber();
+    return lastProcessedBlock === null ||
+      latestBlock - lastProcessedBlock > VISITOR_MAX_BLOCKS
+      ? latestBlock
+      : lastProcessedBlock + 1n;
   }
 
   private async toResponse(job: SyncJob): Promise<SyncJobResponse> {

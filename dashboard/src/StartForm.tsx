@@ -14,13 +14,22 @@ const TYPES = [
 const UNFINALIZED_BLOCKS = 100;
 const DEFAULT_BLOCK_COUNT = 1000;
 
-type Errors = { wallet?: string; start?: string; end?: string; form?: string };
+type Errors = {
+  apiKey?: string;
+  wallet?: string;
+  start?: string;
+  end?: string;
+  form?: string;
+};
 
 const FIELDS: Record<string, keyof Errors> = {
+  apiKey: "apiKey",
   targetWalletAddress: "wallet",
   startBlock: "start",
   endBlock: "end",
 };
+
+const REJECTED_KEY = new ApiError("INVALID_API_KEY", "", "apiKey");
 
 const cleanNumber = (value: string) => value.replace(/[\s,]/g, "");
 
@@ -47,12 +56,20 @@ function validate(
 type StartFormProps = {
   latestBlock: number | null;
   isConnected: boolean;
+  needsApiKey: boolean;
+  apiKey: string;
+  isKeyRejected: boolean;
+  onApiKeyChange: (key: string) => void;
   onStarted: (walletAddress: string) => Promise<void>;
 };
 
 export function StartForm({
   latestBlock,
   isConnected,
+  needsApiKey,
+  apiKey,
+  isKeyRejected,
+  onApiKeyChange,
   onStarted,
 }: StartFormProps) {
   const [type, setType] = useState<JobType>("BACKFILL");
@@ -86,6 +103,9 @@ export function StartForm({
     const endBlock = cleanNumber(end);
 
     const invalid = validate(type, address, startBlock, endBlock);
+    if (needsApiKey && !/^[0-9a-f]{32}$/i.test(apiKey)) {
+      invalid.apiKey = "Infura에서 받은 32자리 키를 넣어 주세요.";
+    }
     setErrors(invalid);
     if (Object.keys(invalid).length > 0) return;
 
@@ -93,8 +113,8 @@ export function StartForm({
     try {
       const job =
         type === "BACKFILL"
-          ? await api.startBackfill(address, startBlock, endBlock)
-          : await api.startForwardfill(address);
+          ? await api.startBackfill(address, startBlock, endBlock, apiKey)
+          : await api.startForwardfill(address, apiKey);
       await onStarted(job.walletAddress);
     } catch (error) {
       const field =
@@ -123,6 +143,32 @@ export function StartForm({
           error={errors.wallet}
           onChange={(event) => setWallet(event.target.value)}
         />
+        {needsApiKey && (
+          <div className="api-key">
+            <Field
+              label="Infura API 키"
+              type="password"
+              className="mono"
+              value={apiKey}
+              error={
+                errors.apiKey ??
+                (isKeyRejected ? toErrorText(REJECTED_KEY) : undefined)
+              }
+              onChange={(event) => onApiKeyChange(event.target.value.trim())}
+            />
+            <p className="hint">
+              내 키로 이더리움을 읽습니다. 키는 이 탭에만 남고 서버에는 저장하지
+              않습니다.{" "}
+              <a
+                href="https://developer.metamask.io/"
+                target="_blank"
+                rel="noreferrer"
+              >
+                무료 키 받기
+              </a>
+            </p>
+          </div>
+        )}
         <div className="start-options">
           <Choice
             label="수집 방법"
@@ -156,6 +202,7 @@ export function StartForm({
             {type === "BACKFILL"
               ? "정한 블록 범위에서 아직 읽지 않은 전송을 모읍니다."
               : "최신 블록부터 새로 생기는 전송을 계속 모읍니다. 하던 지갑은 이어서 읽습니다."}
+            {needsApiKey && " 이 창을 열어 둔 동안 수집합니다."}
           </p>
         </div>
         <button type="submit" className="primary" disabled={isSubmitting}>

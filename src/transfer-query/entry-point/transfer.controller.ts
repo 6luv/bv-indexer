@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, Query } from "@nestjs/common";
+import { Controller, Get, Headers, Inject, Query } from "@nestjs/common";
 import {
   ApiBadRequestResponse,
   ApiOkResponse,
@@ -7,6 +7,7 @@ import {
   ApiTags,
 } from "@nestjs/swagger";
 import { ErrorResponse } from "@/shared/error/error.response";
+import { isVisitorMode, toOwnerHash } from "@/shared/visitor";
 import {
   TRANSFER_QUERY_REPOSITORY,
   TransferQueryRepository,
@@ -140,8 +141,12 @@ export class TransferController {
   @Get("wallets")
   @ApiOperation({ summary: "저장된 지갑과 읽은 블록 구간 조회" })
   @ApiOkResponse({ type: WalletListResponse })
-  async getWallets(): Promise<WalletListResponse> {
-    const wallets = await this.transferQueryRepository.findWallets();
+  async getWallets(
+    @Headers("x-visitor-id") visitorId?: string,
+  ): Promise<WalletListResponse> {
+    const wallets = await this.transferQueryRepository.findWallets(
+      isVisitorMode() ? toOwnerHash(visitorId) : undefined,
+    );
 
     return {
       items: wallets.map(({ address, ranges }) => ({

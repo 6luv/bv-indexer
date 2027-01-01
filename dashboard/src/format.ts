@@ -58,6 +58,8 @@ const MESSAGES: Record<string, string> = {
   SERVER_UNREACHABLE: "서버에 연결할 수 없습니다.",
   RPC_UNAVAILABLE: "이더리움에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요.",
   DATABASE_UNAVAILABLE: "DB에 연결할 수 없습니다.",
+  INVALID_API_KEY: "Infura가 이 키를 거절했습니다. 키를 확인해 주세요.",
+  STORAGE_FULL: "저장 공간이 가득 차서 지금은 수집할 수 없습니다.",
   JOB_ALREADY_RUNNING: "이 지갑의 같은 작업이 이미 실행 중입니다.",
 };
 
@@ -67,6 +69,9 @@ export function toErrorText(error: unknown): string {
   const finalized = /finalized block (\d+)/.exec(error.message)?.[1];
   if (finalized) {
     return `확정된 블록 ${formatNumber(Number(finalized))}까지만 읽을 수 있습니다.`;
+  }
+  if (error.message.startsWith("Block range must")) {
+    return "한 번에 10,000블록까지 수집할 수 있습니다.";
   }
   return MESSAGES[error.code] ?? "요청을 처리하지 못했습니다.";
 }

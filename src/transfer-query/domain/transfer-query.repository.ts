@@ -53,5 +53,6 @@ export interface TransferQueryRepository {
   countTransfersByBlock(
     filter: BlockTransferFilter,
   ): Promise<BlockTransferCount[]>;
-  findWallets(): Promise<IndexedWallet[]>;
+  // ownerHash를 넘기면 그 방문자의 지갑과 주인이 없는 지갑만 돌려준다.
+  findWallets(ownerHash?: string | null): Promise<IndexedWallet[]>;
 }

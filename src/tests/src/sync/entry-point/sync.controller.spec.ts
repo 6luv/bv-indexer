@@ -1,6 +1,8 @@
 import { JobType } from "@/shared/types/job-type.enum";
 import { GetSyncJobsService } from "@/sync/application/get-sync-jobs.service";
 import { SyncJobRunner } from "@/sync/application/sync-job-runner.service";
+import { VisitorSyncService } from "@/sync/application/visitor-sync.service";
+import { toOwnerHash } from "@/shared/visitor";
 import { BlockReader } from "@/sync/domain/protocol/block-reader.protocol";
 import { IndexedBlockRepository } from "@/sync/domain/repository/indexed-block.repository";
 import { SyncJobRepository } from "@/sync/domain/repository/sync-job.repository";
@@ -22,6 +24,8 @@ describe("SyncController", () => {
   let syncJobRepository: jest.Mocked<SyncJobRepository>;
   let blockReader: jest.Mocked<BlockReader>;
   let controller: SyncController;
+  let visitorSync: jest.Mocked<VisitorSyncService>;
+  let createChainReaders: jest.Mock;
 
   beforeEach(() => {
     syncJobRunner = {
@@ -39,6 +43,13 @@ describe("SyncController", () => {
       getBlockHeader: jest.fn(),
     };
 
+    visitorSync = {
+      start: jest.fn().mockResolvedValue(createSyncJob()),
+      run: jest.fn().mockResolvedValue(createSyncJob()),
+      stopAbandoned: jest.fn(),
+    } as unknown as jest.Mocked<VisitorSyncService>;
+    createChainReaders = jest.fn().mockReturnValue({ blockReader });
+
     controller = new SyncController(
       syncJobRunner,
       new GetSyncJobsService(syncJobRepository, {
@@ -54,6 +65,8 @@ describe("SyncController", () => {
       {
         count: jest.fn().mockResolvedValue(2),
       } as unknown as TransferEventRepository,
+      visitorSync,
+      createChainReaders,
     );
   });
 
@@ -166,6 +179,7 @@ describe("SyncController", () => {
 
   it("RPC 연결과 최신 블록, 저장된 개수를 보여 줘야 한다.", async () => {
     await expect(controller.getStatus()).resolves.toEqual({
+      needsApiKey: false,
       rpcConnected: true,
       latestBlock: 1000,
       transactionCount: 3,
@@ -192,5 +206,79 @@ describe("SyncController", () => {
 
     await expect(status).resolves.toMatchObject({ rpcConnected: false });
     jest.useRealTimers();
+  });
+
+  describe("공개 서버", () => {
+    const visitorId = "11111111-1111-4111-8111-111111111111";
+    const headers = {
+      "x-infura-key": "a".repeat(32),
+      "x-visitor-id": visitorId,
+    };
+    const { id } = createSyncJob();
+
+    beforeEach(() => {
+      process.env.VISITOR_MODE = "true";
+    });
+    afterEach(() => {
+      delete process.env.VISITOR_MODE;
+    });
+
+    it("방문자가 넣은 키로 작업을 시작해야 한다.", async () => {
+      await controller.backfill(backfillBody, headers);
+
+      expect(createChainReaders).toHaveBeenCalledWith("a".repeat(32));
+      expect(visitorSync.start).toHaveBeenCalledWith(
+        expect.objectContaining({ startBlock: 100n }),
+        toOwnerHash(visitorId),
+      );
+      expect(syncJobRunner.start).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, "", "a".repeat(31), "../" + "a".repeat(29)])(
+      "키가 %p이면 거절해야 한다.",
+      async (key) => {
+        await expect(
+          controller.backfill(backfillBody, { ...headers, "x-infura-key": key }),
+        ).rejects.toMatchObject({ status: 400, response: { field: "apiKey" } });
+        expect(createChainReaders).not.toHaveBeenCalled();
+      },
+    );
+
+    it("10,000블록보다 넓은 범위는 거절해야 한다.", async () => {
+      blockReader.getFinalizedBlockNumber.mockResolvedValue(50_000n);
+      const body = { ...backfillBody, startBlock: 1, endBlock: 10_001 };
+      await expect(controller.backfill(body, headers)).rejects.toMatchObject({
+        status: 400,
+      });
+      await controller.backfill({ ...body, endBlock: 10_000 }, headers);
+      expect(visitorSync.start).toHaveBeenCalledTimes(1);
+    });
+
+    it("너무 오래 쉰 지갑은 최신 블록부터 시작해야 한다.", async () => {
+      blockReader.getLatestBlockNumber.mockResolvedValue(50_000n);
+      syncJobRepository.findLastProcessedBlock.mockResolvedValue(900n);
+
+      await controller.forwardfill({ targetWalletAddress }, headers);
+
+      expect(visitorSync.start).toHaveBeenCalledWith(
+        expect.objectContaining({ startBlock: 50_000n }),
+        expect.any(String),
+      );
+    });
+
+    it.each([
+      ["다른 방문자의 작업", toOwnerHash("22222222-2222-4222-8222-222222222222")],
+      ["주인이 없는 작업", null],
+    ])("%s은 실행하거나 중지할 수 없어야 한다.", async (_name, ownerHash) => {
+      syncJobRepository.findById.mockResolvedValue(createSyncJob({ ownerHash }));
+
+      await expect(controller.runJob(id, headers)).rejects.toMatchObject({
+        status: 404,
+      });
+      await expect(controller.stopJob(id, headers)).rejects.toMatchObject({
+        status: 404,
+      });
+      expect(visitorSync.run).not.toHaveBeenCalled();
+    });
   });
 });

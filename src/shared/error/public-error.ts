@@ -1,4 +1,4 @@
-import { BaseError } from "viem";
+import { BaseError, HttpRequestError } from "viem";
 import { getRpcUrls } from "@/shared/viem/rpc-urls";
 
 // 응답과 DB에는 정해 둔 문구만 쓴다. 원래 오류에는 RPC 주소와 API 키가 들어 있을 수 있다.
@@ -68,6 +68,15 @@ export function toPublicErrorMessage(error: unknown): PublicErrorMessage {
     // 읽을 수 없는 오류는 알 수 없는 오류로 본다.
   }
   return "Unexpected error";
+}
+
+// RPC가 API 키를 거절했는지 확인한다.
+export function isRejectedApiKey(error: unknown): boolean {
+  return getErrorChain(error).some(
+    (item) =>
+      item instanceof HttpRequestError &&
+      (item.status === 401 || item.status === 403),
+  );
 }
 
 const URL_TAIL = `[^\\s"'<>]*`;

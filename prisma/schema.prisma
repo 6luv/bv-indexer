@@ -32,10 +32,13 @@ model SyncJob {
   pollingIntervalMs  Int?      @map("polling_interval_ms")
   lastProcessedBlock BigInt?   @map("last_processed_block")
   lastError          String?   @map("last_error")
+  // 공개 서버에서 작업을 시작한 방문자 번호의 해시
+  ownerHash          String?   @map("owner_hash") @db.Char(64)
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
   @@index([type, createdAt])
+  @@index([ownerHash])
   @@map("sync_jobs")
 }
 

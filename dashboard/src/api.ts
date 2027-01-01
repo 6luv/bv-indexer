@@ -1,3 +1,5 @@
+import { getVisitorId } from "./visitor";
+
 export type JobType = "BACKFILL" | "FORWARDFILL";
 export type JobStatus =
   | "RUNNING"
@@ -18,7 +20,12 @@ export type Job = {
   errorMessage: string | null;
 };
 
+export const isActive = ({ status }: Job) =>
+  status === "RUNNING" || status === "RETRYING";
+
 export type IndexerStatus = {
+  // 공개 서버라서 방문자의 Infura 키로 수집하는지
+  needsApiKey: boolean;
   rpcConnected: boolean;
   latestBlock: number | null;
   transactionCount: number;
@@ -71,7 +78,10 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`/api${path}`, init);
+    response = await fetch(`/api${path}`, {
+      ...init,
+      headers: { "x-visitor-id": getVisitorId(), ...init?.headers },
+    });
   } catch (error) {
     if (init?.signal?.aborted) throw error;
     throw new ApiError("SERVER_UNREACHABLE", "Server is unreachable");
@@ -87,10 +97,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   );
 }
 
-const post = <T>(path: string, body: object = {}) =>
+// 키는 수집하는 요청에만 넣는다.
+const post = <T>(path: string, body: object = {}, apiKey = "") =>
   request<T>(path, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      ...(apiKey && { "x-infura-key": apiKey }),
+    },
     body: JSON.stringify(body),
   });
 
@@ -102,14 +116,17 @@ export const api = {
     targetWalletAddress: string,
     startBlock: string,
     endBlock: string,
+    apiKey: string,
   ) =>
-    post<Job>("/indexer/backfill", {
-      targetWalletAddress,
-      startBlock,
-      endBlock,
-    }),
-  startForwardfill: (targetWalletAddress: string) =>
-    post<Job>("/indexer/forwardfill", { targetWalletAddress }),
+    post<Job>(
+      "/indexer/backfill",
+      { targetWalletAddress, startBlock, endBlock },
+      apiKey,
+    ),
+  startForwardfill: (targetWalletAddress: string, apiKey: string) =>
+    post<Job>("/indexer/forwardfill", { targetWalletAddress }, apiKey),
+  runJob: (id: string, apiKey: string) =>
+    post<Job>(`/indexer/jobs/${id}/run`, {}, apiKey),
   stopJob: (id: string) => post<Job>(`/indexer/jobs/${id}/stop`),
   getTransfers: (
     { wallet, token, direction }: TransferQuery,

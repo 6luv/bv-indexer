@@ -1,5 +1,4 @@
 import "dotenv/config";
-import { Injectable } from "@nestjs/common";
 import {
   Address,
   BaseError,
@@ -149,9 +148,8 @@ function createLogNode(url: string, retryCount?: number) {
 
 type LogNode = ReturnType<typeof createLogNode>;
 
-@Injectable()
 export class ViemBlockchainClient implements BlockchainClient {
-  private readonly rpcUrls = requireRpcUrls();
+  constructor(private readonly rpcUrls: string[] = requireRpcUrls()) {}
 
   private readonly client = createPublicClient({
     chain: mainnet,

@@ -94,6 +94,8 @@ describe("SyncJobRunner", () => {
         jobs.set(job.id, job);
         return { ...job };
       }),
+      updateActive: jest.fn(),
+      stopOwnedBefore: jest.fn(),
       updateStatus: jest.fn(async (id, status, lastError) => {
         Object.assign(jobs.get(id)!, { status, lastError: lastError ?? null });
       }),

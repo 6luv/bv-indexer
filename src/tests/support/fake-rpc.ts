@@ -54,6 +54,8 @@ export class FakeRpc {
   rateLimited = false;
   // 정해 두면 블록 범위로 로그를 찾는 요청을 이 오류로 거절한다.
   logError: { code: number; message: string } | null = null;
+  // 정해 두면 주소가 이 키로 끝나지 않는 요청을 HTTP 401로 거절한다.
+  apiKey: string | null = null;
   // 받은 HTTP 요청 수
   requestCount = 0;
   // 받은 eth_call 요청 수
@@ -74,6 +76,11 @@ export class FakeRpc {
         if (this.rateLimited) {
           response.writeHead(429, { "retry-after": "30" });
           response.end("Rate limiting threshold exceeded");
+          return;
+        }
+        if (this.apiKey !== null && !request.url?.endsWith(`/${this.apiKey}`)) {
+          response.writeHead(401);
+          response.end("invalid project id");
           return;
         }
         const parsed = JSON.parse(body);
@@ -107,6 +114,7 @@ export class FakeRpc {
     this.tokens = {};
     this.callResponse = null;
     this.rateLimited = false;
+    this.apiKey = null;
     this.logError = null;
     this.requestCount = 0;
     this.callCount = 0;

@@ -20,6 +20,9 @@ import { PostgresIndexedBlockRepository } from "./sync/infrastructure/database/p
 import { APP_FILTER } from "@nestjs/core";
 import { ApiExceptionFilter } from "./shared/error/api-exception.filter";
 import { SyncJobRunner } from "./sync/application/sync-job-runner.service";
+import { VisitorSyncService } from "./sync/application/visitor-sync.service";
+import { VISITOR_CHAIN_READERS } from "./sync/domain/protocol/chain-readers.protocol";
+import { createVisitorChainReaders } from "./sync/infrastructure/rpc/visitor-chain-readers";
 import { DEFAULT_RETRY_POLICY, RETRY_POLICY } from "./sync/application/retry-policy";
 import { GetSyncJobsService } from "./sync/application/get-sync-jobs.service";
 import { SaveTokenMetadataService } from "./token/application/save-token-metadata.service";
@@ -37,7 +40,7 @@ import { PostgresTransferQueryRepository } from "./transfer-query/infrastructure
     Erc20TransferEventDecoder,
     {
       provide: BLOCKCHAIN_CLIENT,
-      useClass: ViemBlockchainClient,
+      useFactory: () => new ViemBlockchainClient(),
     },
     {
       provide: BLOCK_READER,
@@ -72,6 +75,11 @@ import { PostgresTransferQueryRepository } from "./transfer-query/infrastructure
       useValue: DEFAULT_RETRY_POLICY,
     },
     SyncJobRunner,
+    VisitorSyncService,
+    {
+      provide: VISITOR_CHAIN_READERS,
+      useValue: createVisitorChainReaders,
+    },
     GetSyncJobsService,
     {
       provide: TOKEN_REPOSITORY,

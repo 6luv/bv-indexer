@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
   ApiError,
+  isActive,
   type BlockRange,
   type IndexerStatus,
   type Job,
 } from "./api";
 
 const POLLING_INTERVAL_MS = 3000;
+// 공개 서버에서 수집 중인 작업이 없을 때
+const IDLE_INTERVAL_MS = 12_000;
 
 type IndexerState = {
   status: IndexerStatus | null;
@@ -32,6 +35,8 @@ export function useIndexer() {
     version: 0,
   });
 
+  const interval = useRef(POLLING_INTERVAL_MS);
+
   const refresh = useCallback(async () => {
     try {
       const [status, jobs, wallets] = await Promise.all([
@@ -39,6 +44,9 @@ export function useIndexer() {
         api.getJobs(),
         api.getWallets(),
       ]);
+      const isIdle = status.needsApiKey && !jobs.items.some(isActive);
+      interval.current = isIdle ? IDLE_INTERVAL_MS : POLLING_INTERVAL_MS;
+
       const addresses = [
         ...jobs.items.map((job) => job.walletAddress),
         ...wallets.items.map((wallet) => wallet.address),
@@ -64,8 +72,10 @@ export function useIndexer() {
     let isStopped = false;
 
     const poll = async () => {
-      await refresh();
-      if (!isStopped) timer = window.setTimeout(poll, POLLING_INTERVAL_MS);
+      // 공개 서버에서는 보고 있지 않은 창이 서버를 계속 부르지 않게 한다.
+      const canSkip = interval.current === IDLE_INTERVAL_MS && document.hidden;
+      if (!canSkip) await refresh();
+      if (!isStopped) timer = window.setTimeout(poll, interval.current);
     };
     void poll();
 

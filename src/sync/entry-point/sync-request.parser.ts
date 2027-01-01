@@ -24,6 +24,14 @@ export function parseWalletAddress(
   return value.toLowerCase();
 }
 
+export function parseApiKey(value: unknown): string {
+  const apiKey = typeof value === "string" ? value.trim() : "";
+  if (!/^[0-9a-f]{32}$/i.test(apiKey)) {
+    rejectRequest("apiKey", "apiKey must be an Infura API key");
+  }
+  return apiKey;
+}
+
 export function parseBlockNumber(value: unknown, name: string): bigint {
   const text = toText(value);
   if (!/^\d{1,18}$/.test(text)) {

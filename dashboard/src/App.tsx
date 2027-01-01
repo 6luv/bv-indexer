@@ -3,11 +3,21 @@ import { JobList } from "./JobList";
 import { StartForm } from "./StartForm";
 import { TransferList } from "./TransferList";
 import { useIndexer } from "./useIndexer";
+import { useVisitorJobs } from "./useVisitorJobs";
+import { getApiKey, saveApiKey } from "./visitor";
 
 export function App() {
   const { status, jobs, wallets, ranges, isServerUp, version, refresh } =
     useIndexer();
   const [selectedWallet, setSelectedWallet] = useState<string | null>(null);
+
+  const needsApiKey = status?.needsApiKey === true;
+  const [apiKey, setApiKey] = useState(getApiKey);
+  const isKeyRejected = useVisitorJobs(
+    jobs,
+    needsApiKey ? apiKey : "",
+    refresh,
+  );
 
   const wallet = selectedWallet ?? wallets[0] ?? null;
   const latestBlock = status?.latestBlock ?? null;
@@ -34,6 +44,13 @@ export function App() {
         <StartForm
           latestBlock={latestBlock}
           isConnected={isConnected}
+          needsApiKey={needsApiKey}
+          apiKey={apiKey}
+          isKeyRejected={isKeyRejected}
+          onApiKeyChange={(key) => {
+            setApiKey(key);
+            saveApiKey(key);
+          }}
           onStarted={async (walletAddress) => {
             await refresh();
             setSelectedWallet(walletAddress);

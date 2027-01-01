@@ -130,8 +130,19 @@ export class PostgresTransferQueryRepository implements TransferQueryRepository 
     `;
   }
 
-  async findWallets(): Promise<IndexedWallet[]> {
+  async findWallets(ownerHash?: string | null): Promise<IndexedWallet[]> {
+    const jobs =
+      ownerHash === undefined
+        ? null
+        : await prisma.syncJob.findMany({
+            where: { OR: [{ ownerHash: null }, { ownerHash }] },
+            select: { walletAddress: true },
+            distinct: ["walletAddress"],
+          });
     const rows = await prisma.indexedRange.findMany({
+      where: jobs
+        ? { walletAddress: { in: jobs.map((job) => job.walletAddress) } }
+        : {},
       orderBy: [{ walletAddress: "asc" }, { fromBlock: "asc" }],
     });
     const wallets = new Map<string, IndexedWallet>();

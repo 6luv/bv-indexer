@@ -582,6 +582,7 @@ describe("인덱싱 전체 흐름", () => {
       "/api/indexer/backfill",
       "/api/indexer/forwardfill",
       "/api/indexer/jobs",
+      "/api/indexer/jobs/{id}/run",
       "/api/indexer/jobs/{id}/stop",
       "/api/indexer/status",
       "/api/transfers",

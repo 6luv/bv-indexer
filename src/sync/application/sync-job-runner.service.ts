@@ -8,9 +8,8 @@ import {
 import { abortableSleep } from "@/shared/abortable-sleep";
 import { redactSecrets, toPublicErrorMessage } from "@/shared/error/public-error";
 import { JobType } from "@/shared/types/job-type.enum";
+import { isVisitorMode } from "@/shared/visitor";
 import { SaveTokenMetadataService } from "@/token/application/save-token-metadata.service";
-import { TransferEventIndexerService } from "@/transfer-indexing/application/transfer-event-indexer.service";
-import { TransferEventService } from "@/transfer-indexing/application/transfer-event.service";
 import {
   LOG_READER,
   LogReader,
@@ -37,14 +36,9 @@ import {
   SYNC_JOB_REPOSITORY,
   SyncJobRepository,
 } from "../domain/repository/sync-job.repository";
-import {
-  BlockBatchProcessor,
-  ProgressHandler,
-} from "./block-batch-processor.service";
-import { ChainReorgService } from "./chain-reorg.service";
+import { ProgressHandler } from "./block-batch-processor.service";
 import { RETRY_POLICY, RetryPolicy } from "./retry-policy";
-import { RunBackfillService } from "./run-backfill.service";
-import { RunForwardfillService } from "./run-forwardfill.service";
+import { runSyncJob } from "./run-sync-job";
 
 type RunningJob = {
   job: SyncJob;
@@ -83,6 +77,9 @@ export class SyncJobRunner
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
+    // 공개 서버에서는 브라우저가 부를 때만 수집한다.
+    if (isVisitorMode()) return;
+
     await this.resumeAll();
     // 지난번에 읽지 못한 토큰 정보를 채운다.
     void this.saveTokenMetadata.saveMissing();
@@ -184,39 +181,19 @@ export class SyncJobRunner
     signal: AbortSignal,
     onProgress: ProgressHandler,
   ): Promise<void> {
-    const processor = new BlockBatchProcessor(
-      new TransferEventService(
-        this.logReader,
-        new TransferEventIndexerService(
-          this.transferEventDecoder,
-          this.transactionReader,
-          job.walletAddress,
-        ),
-        job.walletAddress,
-      ),
-      this.indexedBlockRepository,
+    return runSyncJob(
+      job,
+      {
+        blockReader: this.blockReader,
+        logReader: this.logReader,
+        transactionReader: this.transactionReader,
+        syncJobRepository: this.syncJobRepository,
+        indexedBlockRepository: this.indexedBlockRepository,
+        transferEventDecoder: this.transferEventDecoder,
+      },
+      signal,
+      onProgress,
     );
-    const chainReorgService = new ChainReorgService(
-      this.blockReader,
-      this.indexedBlockRepository,
-    );
-
-    const service =
-      job.type === JobType.BACKFILL
-        ? new RunBackfillService(
-            this.indexedBlockRepository,
-            this.blockReader,
-            chainReorgService,
-            processor,
-          )
-        : new RunForwardfillService(
-            this.blockReader,
-            this.syncJobRepository,
-            chainReorgService,
-            processor,
-          );
-
-    return service.run(job, signal, onProgress);
   }
 
   // 마지막 상태를 못 쓰면 DB에는 실행 중으로 남으므로 서버를 끄기 전까지 계속 시도한다.

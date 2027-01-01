@@ -7,8 +7,10 @@ import {
 } from "@nestjs/common";
 import type { Response } from "express";
 import { JobAlreadyRunningError } from "@/sync/domain/model/sync-job";
+import { isVisitorMode } from "../visitor";
 import {
   getErrorChain,
+  isRejectedApiKey,
   redactSecrets,
   toPublicErrorMessage,
 } from "./public-error";
@@ -77,6 +79,15 @@ function toErrorReply(error: unknown): ErrorReply {
   }
   if (isClientHttpError(error)) {
     return fromHttpStatus(error.statusCode, error.message);
+  }
+
+  if (isVisitorMode() && isRejectedApiKey(error)) {
+    const { status, body } = reply(
+      400,
+      "INVALID_API_KEY",
+      "Infura rejected the API key",
+    );
+    return { status, body: { ...body, field: "apiKey" } };
   }
 
   const message = toPublicErrorMessage(error);

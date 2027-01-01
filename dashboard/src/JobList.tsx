@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, ApiError, type Job, type JobStatus } from "./api";
+import { api, ApiError, isActive, type Job, type JobStatus } from "./api";
 import {
   formatNumber,
   shortAddress,
@@ -15,9 +15,6 @@ const STATUS: Record<JobStatus, { text: string; badge: string }> = {
   FAILED: { text: "실패", badge: "badge-bad" },
 };
 const VISIBLE_FINISHED_JOBS = 3;
-
-const isActive = ({ status }: Job) =>
-  status === "RUNNING" || status === "RETRYING";
 
 type JobListProps = { jobs: Job[]; onChanged: () => Promise<void> };
 

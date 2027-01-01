@@ -73,6 +73,12 @@ export class SyncJobListResponse {
 }
 
 export class IndexerStatusResponse {
+  @ApiProperty({
+    type: Boolean,
+    description: "수집할 때 Infura API 키를 x-infura-key로 보내야 하는지",
+  })
+  needsApiKey!: boolean;
+
   @ApiProperty({ type: Boolean })
   rpcConnected!: boolean;
 
