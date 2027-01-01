@@ -352,3 +352,27 @@ test.describe("너비 375px", () => {
     await dashboard.expectNoPageScroll();
   });
 });
+
+test("블록 번호에 세 자리마다 쉼표를 넣고 커서를 지킨다", async ({
+  dashboard,
+  page,
+}) => {
+  await dashboard.open();
+  const start = dashboard.field("시작 블록");
+
+  await start.fill("");
+  await start.pressSequentially("26753905");
+  await expect(start).toHaveValue("26,753,905");
+
+  // 앞쪽 숫자를 지우고 다시 넣어도 그 자리에서 이어서 고친다.
+  await start.press("Home");
+  await start.press("ArrowRight");
+  await start.press("Delete");
+  await page.keyboard.type("71");
+  await expect(start).toHaveValue("271,753,905");
+  await start.press("Backspace");
+  await expect(start).toHaveValue("27,753,905");
+
+  await start.fill("1,0 00");
+  await expect(start).toHaveValue("1,000");
+});

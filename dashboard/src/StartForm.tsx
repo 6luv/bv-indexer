@@ -1,8 +1,9 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api, ApiError, type JobType } from "./api";
+import { BlockNumberField } from "./BlockNumberField";
 import { Choice } from "./Choice";
 import { Field } from "./Field";
-import { isAddress, toErrorText } from "./format";
+import { cleanNumber, isAddress, toErrorText } from "./format";
 import { LatestBlock } from "./LatestBlock";
 
 const TYPES = [
@@ -30,8 +31,6 @@ const FIELDS: Record<string, keyof Errors> = {
 };
 
 const REJECTED_KEY = new ApiError("INVALID_API_KEY", "", "apiKey");
-
-const cleanNumber = (value: string) => value.replace(/[\s,]/g, "");
 
 function validate(
   type: JobType,
@@ -182,19 +181,17 @@ export function StartForm({
           />
           {type === "BACKFILL" && (
             <div className="block-range">
-              <Field
+              <BlockNumberField
                 label="시작 블록"
-                inputMode="numeric"
                 value={start}
                 error={errors.start}
-                onChange={(event) => setStart(event.target.value)}
+                onChange={setStart}
               />
-              <Field
+              <BlockNumberField
                 label="끝 블록"
-                inputMode="numeric"
                 value={end}
                 error={errors.end}
-                onChange={(event) => setEnd(event.target.value)}
+                onChange={setEnd}
               />
             </div>
           )}

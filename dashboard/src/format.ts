@@ -9,6 +9,16 @@ export const shortHash = (hash: string) => `${hash.slice(0, 12)}…`;
 
 export const formatNumber = (value: number) => value.toLocaleString("ko-KR");
 
+export const cleanNumber = (value: string) => value.replace(/[\s,]/g, "");
+
+// 입력 중인 숫자에 세 자리마다 쉼표를 넣는다. 숫자가 아니면 그대로 둔다.
+export function groupDigits(value: string): string {
+  const digits = cleanNumber(value);
+  return /^\d+$/.test(digits)
+    ? digits.replace(/\B(?=(\d{3})+$)/g, ",")
+    : value;
+}
+
 export const formatTime = (timestamp: string) =>
   new Date(timestamp).toLocaleString("ko-KR", {
     year: "numeric",
