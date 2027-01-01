@@ -135,42 +135,7 @@ export function StartForm({
         )}
       </div>
       <form className="start-form" onSubmit={submit} noValidate>
-        <Field
-          label="지갑 주소"
-          hideLabel
-          placeholder="0x로 시작하는 지갑 주소"
-          className="mono"
-          value={wallet}
-          error={errors.wallet}
-          onChange={(event) => setWallet(event.target.value)}
-        />
-        {needsApiKey && (
-          <div className="api-key">
-            <Field
-              label="Infura API 키"
-              type="password"
-              className="mono"
-              value={apiKey}
-              error={
-                errors.apiKey ??
-                (isKeyRejected ? toErrorText(REJECTED_KEY) : undefined)
-              }
-              onChange={(event) => onApiKeyChange(event.target.value.trim())}
-            />
-            <p className="hint">
-              내 키로 이더리움을 읽습니다. 키는 이 탭에만 남고 서버에는 저장하지
-              않습니다.{" "}
-              <a
-                href="https://developer.metamask.io/"
-                target="_blank"
-                rel="noreferrer"
-              >
-                무료 키 받기
-              </a>
-            </p>
-          </div>
-        )}
-        <div className="start-options">
+        <div className="start-type">
           <Choice
             label="수집 방법"
             name="job-type"
@@ -181,6 +146,46 @@ export function StartForm({
               setErrors({});
             }}
           />
+          <p className="hint">
+            {type === "BACKFILL"
+              ? "고른 블록 범위의 전송을 모읍니다. 이미 읽은 블록은 건너뜁니다."
+              : "지금부터 생기는 전송을 계속 모읍니다. 전에 보던 지갑은 이어서 읽습니다."}
+          </p>
+        </div>
+        <div className="start-target">
+          <Field
+            label="지갑 주소"
+            placeholder="0x로 시작하는 주소"
+            className="mono"
+            value={wallet}
+            error={errors.wallet}
+            onChange={(event) => setWallet(event.target.value)}
+          />
+          {needsApiKey && (
+            <div className="api-key">
+              <Field
+                label="Infura API 키"
+                type="password"
+                placeholder="32자리 키"
+                className="mono"
+                value={apiKey}
+                error={
+                  errors.apiKey ??
+                  (isKeyRejected ? toErrorText(REJECTED_KEY) : undefined)
+                }
+                onChange={(event) => onApiKeyChange(event.target.value.trim())}
+              />
+              <a
+                href="https://developer.metamask.io/"
+                target="_blank"
+                rel="noreferrer"
+              >
+                무료 키 받기
+              </a>
+            </div>
+          )}
+        </div>
+        <div className="start-run">
           {type === "BACKFILL" && (
             <div className="block-range">
               <BlockNumberField
@@ -197,22 +202,22 @@ export function StartForm({
               />
             </div>
           )}
-          <p className="hint">
-            {type === "BACKFILL"
-              ? "정한 블록 범위에서 아직 읽지 않은 전송을 모읍니다."
-              : "최신 블록부터 새로 생기는 전송을 계속 모읍니다. 하던 지갑은 이어서 읽습니다."}
-            {needsApiKey && " 이 창을 열어 둔 동안 수집합니다."}
-          </p>
+          {needsApiKey && (
+            <p className="hint">
+              <span>키는 이 탭에만 남고 서버에 저장되지 않습니다. </span>
+              <span>수집하는 동안 이 창을 열어 두세요.</span>
+            </p>
+          )}
+          <button type="submit" className="primary" disabled={isSubmitting}>
+            <svg className="blocks" viewBox="0 0 34 12" aria-hidden="true">
+              <path d="M10 6h2M22 6h2" />
+              <rect x="1" y="2" width="8" height="8" rx="1.5" />
+              <rect x="13" y="2" width="8" height="8" rx="1.5" />
+              <rect x="25" y="2" width="8" height="8" rx="1.5" />
+            </svg>
+            수집 시작
+          </button>
         </div>
-        <button type="submit" className="primary" disabled={isSubmitting}>
-          <svg className="blocks" viewBox="0 0 34 12" aria-hidden="true">
-            <path d="M10 6h2M22 6h2" />
-            <rect x="1" y="2" width="8" height="8" rx="1.5" />
-            <rect x="13" y="2" width="8" height="8" rx="1.5" />
-            <rect x="25" y="2" width="8" height="8" rx="1.5" />
-          </svg>
-          수집 시작
-        </button>
         {errors.form && (
           <p className="field-error form-error" role="alert">
             {errors.form}

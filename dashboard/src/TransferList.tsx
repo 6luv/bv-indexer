@@ -8,6 +8,7 @@ import {
 import { BlockFlow } from "./BlockFlow";
 import { Choice } from "./Choice";
 import { Field } from "./Field";
+import { Select } from "./Select";
 import {
   formatAge,
   formatAmount,
@@ -24,6 +25,19 @@ const DIRECTIONS = [
   ["all", "전체"],
   ["received", "IN"],
   ["sent", "OUT"],
+] as const;
+
+// 자주 찾는 토큰의 메인넷 컨트랙트 주소
+const ALL_TOKENS = "";
+const OTHER_TOKEN = "other";
+const TOKENS = [
+  [ALL_TOKENS, "모든 토큰"],
+  ["0xdAC17F958D2ee523a2206206994597C13D831ec7", "USDT"],
+  ["0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", "USDC"],
+  ["0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", "WETH"],
+  ["0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599", "WBTC"],
+  ["0x6B175474E89094C44Da98b954EedeAC495271d0F", "DAI"],
+  [OTHER_TOKEN, "주소로 찾기"],
 ] as const;
 
 type Loaded = {
@@ -71,12 +85,14 @@ export function TransferList({
   version,
   isReady,
 }: TransferListProps) {
+  const [tokenChoice, setTokenChoice] = useState<string>(ALL_TOKENS);
   const [tokenInput, setTokenInput] = useState("");
   const [direction, setDirection] = useState<TransferQuery["direction"]>("all");
   const [pages, setPages] = useState({ key: "", count: 1 });
   const [loaded, setLoaded] = useState<Loaded | null>(null);
 
-  const token = tokenInput.trim();
+  const isOtherToken = tokenChoice === OTHER_TOKEN;
+  const token = isOtherToken ? tokenInput.trim() : tokenChoice;
   const isTokenValid = token === "" || isAddress(token);
   const key = [wallet, token, direction].join("|");
   const pageCount = pages.key === key ? pages.count : 1;
@@ -114,39 +130,44 @@ export function TransferList({
       <div className="panel">
         {wallet && (
           <div className="filters">
-            <div className="field">
-              <label htmlFor="wallet-filter" className="visually-hidden">
-                지갑
-              </label>
-              <select
-                id="wallet-filter"
-                className="mono"
-                value={wallet}
-                onChange={(event) => onWalletChange(event.target.value)}
-              >
-                {[...new Set([...wallets, wallet])].map((address) => (
-                  <option key={address} value={address}>
-                    {shortAddress(address)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <Field
-              label="토큰"
-              hideLabel
-              placeholder="토큰 주소로 찾기"
-              list="seen-tokens"
-              value={tokenInput}
-              error={isTokenValid ? undefined : "토큰 주소를 넣어 주세요."}
-              onChange={(event) => setTokenInput(event.target.value)}
+            <Select
+              label="지갑"
+              className="mono"
+              options={[...new Set([...wallets, wallet])].map(
+                (address) => [address, shortAddress(address)] as const,
+              )}
+              value={wallet}
+              onChange={onWalletChange}
             />
-            <datalist id="seen-tokens">
-              {[...seenTokens.values()].map(({ address, symbol }) => (
-                <option key={address} value={address}>
-                  {symbol ?? shortAddress(address)}
-                </option>
-              ))}
-            </datalist>
+            <Select
+              label="토큰"
+              options={TOKENS}
+              value={tokenChoice}
+              onChange={setTokenChoice}
+            />
+            {isOtherToken && (
+              <div className="other-token">
+                <Field
+                  label="토큰 주소"
+                  hideLabel
+                  placeholder="0x로 시작하는 토큰 주소"
+                  className="mono"
+                  list="seen-tokens"
+                  value={tokenInput}
+                  error={
+                    isTokenValid ? undefined : "42자리 토큰 주소를 넣어 주세요."
+                  }
+                  onChange={(event) => setTokenInput(event.target.value)}
+                />
+                <datalist id="seen-tokens">
+                  {[...seenTokens.values()].map(({ address, symbol }) => (
+                    <option key={address} value={address}>
+                      {symbol ?? shortAddress(address)}
+                    </option>
+                  ))}
+                </datalist>
+              </div>
+            )}
             <Choice
               label="방향"
               name="direction"

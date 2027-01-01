@@ -263,61 +263,81 @@ section {
 
 .start-form {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 16px 12px;
-  padding: 20px;
+  gap: 20px;
+  padding: 24px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
 }
 
-.start-form > .field input {
-  height: 52px;
-  padding: 0 16px;
-  font-size: 16px;
-}
-
-.api-key {
-  grid-area: 2 / 1 / 3 / -1;
+.start-type {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 12px 20px;
-}
-
-.api-key .field {
-  grid-template-columns: auto minmax(0, 320px);
   align-items: center;
-  gap: 6px 10px;
+  gap: 8px 16px;
 }
 
-.api-key .field-error {
-  grid-column: 1 / -1;
-}
-
-.api-key + .start-options {
-  grid-row: 3;
-}
-
-.start-options {
-  grid-area: 2 / 1 / 3 / -1;
+.start-target {
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 12px 20px;
+  gap: 16px;
 }
 
-/* 버튼은 주소 칸 옆에 보이지만, 탭 순서는 입력 칸 다음이다. */
-.start-form .primary {
-  grid-area: 1 / 2;
-  height: 52px;
-  padding: 0 24px;
+.start-target > .field {
+  flex: 1;
+}
+
+.start-form input:not([type="radio"]) {
+  height: 48px;
+  padding: 0 16px;
   font-size: 15px;
 }
 
-.form-error {
-  grid-column: 1 / -1;
+.api-key {
+  position: relative;
+  flex: 0 0 380px;
+  min-width: 0;
+}
+
+/* 링크는 칸 이름과 같은 줄 오른쪽 끝에 두고, 탭 순서는 입력 칸 다음으로 지킨다. */
+.api-key a {
+  position: absolute;
+  top: 0;
+  right: 0;
+  font-size: 14px;
+  color: var(--accent-ink);
+}
+
+.start-run {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+/* 칸 이름 줄만큼 내려서 입력 칸과 높이를 맞춘다. */
+.start-run .hint,
+.start-run .primary {
+  margin-top: 28px;
+}
+
+.start-run > :first-child:not(.block-range),
+.start-run > :first-child:not(.block-range) ~ * {
+  margin-top: 0;
+}
+
+.start-run .hint {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 48px;
+}
+
+.start-form .primary {
+  flex: none;
+  height: 48px;
+  margin-left: auto;
+  padding: 0 28px;
+  font-size: 15px;
 }
 
 .field {
@@ -330,6 +350,7 @@ section {
 label,
 legend {
   font-size: 14px;
+  line-height: 22px;
   font-weight: 600;
   padding: 0;
 }
@@ -350,6 +371,102 @@ select {
 input:not([type="radio"]):hover,
 select:hover {
   border-color: var(--muted);
+}
+
+select {
+  appearance: none;
+  padding-right: 36px;
+  /* 화살표. 바탕색 위에 선 두 개로 그린다. */
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
+  background-position:
+    right 17px top 50%,
+    right 12px top 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+@supports (appearance: base-select) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+
+  select {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background-image: none;
+    padding-right: 12px;
+  }
+
+  select::picker-icon {
+    content: "";
+    width: 7px;
+    height: 7px;
+    margin: -4px 3px 0 auto;
+    border: solid var(--muted);
+    border-width: 0 1.5px 1.5px 0;
+    rotate: 45deg;
+    transition: rotate 0.15s var(--ease);
+  }
+
+  select:open {
+    border-color: var(--accent-ink);
+  }
+
+  select:open::picker-icon {
+    margin-top: 4px;
+    rotate: 225deg;
+  }
+
+  ::picker(select) {
+    min-width: anchor-size(width);
+    margin-top: 6px;
+    padding: 6px;
+    border: 1px solid var(--field-line);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 8px 24px rgb(19 23 31 / 12%);
+  }
+
+  option {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 36px;
+    padding: 0 10px;
+    border-radius: 6px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  option:hover,
+  option:focus-visible {
+    background: var(--raised);
+    outline: none;
+  }
+
+  option:checked {
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+
+  option::checkmark {
+    content: "";
+    order: 1;
+    width: 6px;
+    height: 11px;
+    margin: -3px 4px 0 auto;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    rotate: 45deg;
+  }
 }
 
 input::placeholder {
@@ -382,33 +499,23 @@ select.mono {
 .hint {
   color: var(--muted);
   font-size: 14px;
-  line-height: 40px;
+  line-height: 1.5;
+  word-break: keep-all;
 }
 
 .block-range {
   display: flex;
   align-items: flex-start;
-  gap: 20px;
+  gap: 12px;
 }
 
 .block-range .field {
-  grid-template-columns: auto 132px;
-  align-items: center;
-  gap: 6px 10px;
-}
-
-.block-range label {
-  color: var(--muted);
+  width: 176px;
 }
 
 .block-range input {
   font-family: var(--mono);
   font-size: 14px;
-}
-
-.block-range .field-error {
-  grid-column: 1 / -1;
-  max-width: 200px;
 }
 
 .choice {
@@ -674,11 +781,24 @@ button.more:hover {
 }
 
 .filters {
-  display: grid;
-  grid-template-columns: 180px minmax(0, 1fr) auto;
+  display: flex;
+  align-items: flex-start;
   gap: 12px;
   padding: 16px 20px;
   border-bottom: 1px solid var(--line);
+}
+
+.filters > .field {
+  flex: 0 0 176px;
+}
+
+.filters .other-token {
+  flex: 0 1 440px;
+  min-width: 0;
+}
+
+.filters .choice {
+  margin-left: auto;
 }
 
 .list-error {
@@ -930,14 +1050,50 @@ a:hover {
   input:not([type="radio"]),
   select,
   input.mono,
-  select.mono {
+  select.mono,
+  .start-form input:not([type="radio"]) {
     font-size: 16px;
   }
 
-  .start-form,
-  .filters {
-    grid-template-columns: minmax(0, 1fr);
+  .start-form {
     padding: 16px;
+  }
+
+  .filters {
+    flex-wrap: wrap;
+    padding: 16px;
+  }
+
+  .filters > .field {
+    flex: 1 1 120px;
+  }
+
+  .filters .other-token {
+    flex: 1 0 100%;
+  }
+
+  .filters .choice {
+    flex: 1 0 100%;
+    order: 1;
+  }
+
+  .start-target,
+  .start-run {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .api-key {
+    flex: none;
+  }
+
+  .start-run .hint,
+  .start-run .primary {
+    margin: 0;
+  }
+
+  .start-run .hint {
+    min-height: 0;
   }
 
   main {
@@ -949,32 +1105,9 @@ a:hover {
     font-size: 24px;
   }
 
-  .api-key,
-  .start-options,
-  .start-form .primary {
-    grid-area: auto;
-  }
-
-  .api-key,
-  .start-options,
-  .block-range {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-  }
-
-  .block-range {
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-  }
-
-  .api-key .field,
   .block-range .field {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .hint {
-    line-height: inherit;
+    flex: 1;
+    width: auto;
   }
 
   .job {

@@ -124,7 +124,9 @@ test("방향과 토큰으로 걸러 본다", async ({ dashboard }) => {
   await transfers.getByRole("radio", { name: "전체" }).check();
   await expect(rows).toHaveCount(5);
 
-  const token = transfers.getByRole("combobox", { name: "토큰" });
+  const tokens = transfers.getByRole("combobox", { name: "토큰", exact: true });
+  await tokens.selectOption("주소로 찾기");
+  const token = transfers.getByRole("combobox", { name: "토큰 주소" });
   await token.fill(UNKNOWN_TOKEN);
   await token.press("Enter");
   await expect(rows).toHaveCount(1);
@@ -137,9 +139,34 @@ test("방향과 토큰으로 걸러 본다", async ({ dashboard }) => {
   await token.press("Enter");
   await expect(rows).toHaveCount(4);
 
-  await token.fill("");
-  await token.press("Enter");
+  await tokens.selectOption("모든 토큰");
+  await expect(token).toHaveCount(0);
   await expect(rows).toHaveCount(5);
+});
+
+test("자주 찾는 토큰을 이름으로 고른다", async ({ dashboard }) => {
+  const usdt = "0xdac17f958d2ee523a2206206994597c13d831ec7";
+  await rpc.set({
+    transfers: [
+      ...demoTransfers,
+      { block: 600, from: OTHER, to: WALLET, value: "2500000", token: usdt },
+    ],
+    tokens: { [usdt]: { name: "Tether USD", symbol: "USDT", decimals: 6 } },
+  });
+  await dashboard.open();
+  await dashboard.collect(WALLET);
+  const { rows, transfers } = dashboard;
+  await expect(rows).toHaveCount(6);
+
+  const tokens = transfers.getByRole("combobox", { name: "토큰", exact: true });
+  await tokens.selectOption("USDT");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("2.5");
+
+  await tokens.selectOption("DAI");
+  await expect(
+    transfers.getByText("조건에 맞는 전송 기록이 없습니다"),
+  ).toBeVisible();
 });
 
 test("지갑을 바꾸면 그 지갑의 기록만 보인다", async ({ dashboard }) => {
