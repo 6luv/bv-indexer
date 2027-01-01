@@ -3,14 +3,14 @@
   <desc id="desc">이더리움 지갑의 토큰 전송을 모아 보여 주는 인덱서. 읽기, 해석, 저장, 조회 순서와 실제 전송 기록 화면을 보여 준다.</desc>
   <defs><clipPath id="frame"><rect width="1200" height="420" rx="20"/></clipPath><clipPath id="panel"><rect x="640" y="44" width="512" height="420" rx="14"/></clipPath></defs>
   <g clip-path="url(#frame)">
-  <rect width="1200" height="420" fill="#1a1e28"/>
-  <g clip-path="url(#panel)"><svg x="640" y="44" width="512" height="400" viewBox="17 231.5 586 457.8"><rect x="0" y="0" width="620" height="1132" fill="#11141c"/><image href="still-transfers-620.png" width="620" height="1132"/></svg></g>
-  <rect x="640" y="44" width="512" height="420" rx="14" fill="none" stroke="#3a4152" stroke-width="2"/>
+  <rect width="1200" height="420" fill="#eef1f4"/>
+  <g clip-path="url(#panel)"><svg x="640" y="44" width="512" height="400" viewBox="17 231.5 586 457.8"><rect x="0" y="0" width="620" height="1132" fill="#ffffff"/><image href="still-transfers-620.png" width="620" height="1132"/></svg></g>
+  <rect x="640" y="44" width="512" height="420" rx="14" fill="none" stroke="#d3d9e1" stroke-width="2"/>
   <g font-family="'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Segoe UI', sans-serif">
-    <text x="58" y="138" font-size="92" font-weight="800" letter-spacing="-3" fill="#fff">BV Indexer</text>
-    <text x="62" y="212" font-size="40" font-weight="600" letter-spacing="-1" fill="#5ff0c4">이더리움 지갑의 토큰 전송을</text>
-    <text x="62" y="264" font-size="40" font-weight="600" letter-spacing="-1" fill="#5ff0c4">모아 보여 주는 인덱서</text>
-    <path d="M72 338H420" stroke="#2f7f6b" stroke-width="4"/><path d="M67.5 329H81V342.5L76.5 347H63V333.5Z" fill="#5ff0c4"/><text x="63" y="382" font-size="24" font-weight="500" fill="#b9c0ce" text-anchor="start">읽기</text><path d="M183.5 329H197V342.5L192.5 347H179V333.5Z" fill="#5ff0c4"/><text x="188" y="382" font-size="24" font-weight="500" fill="#b9c0ce" text-anchor="middle">해석</text><path d="M299.5 329H313V342.5L308.5 347H295V333.5Z" fill="#5ff0c4"/><text x="304" y="382" font-size="24" font-weight="500" fill="#b9c0ce" text-anchor="middle">저장</text><path d="M415.5 329H429V342.5L424.5 347H411V333.5Z" fill="#5ff0c4"/><text x="420" y="382" font-size="24" font-weight="500" fill="#b9c0ce" text-anchor="middle">조회</text>
+    <text x="58" y="138" font-size="92" font-weight="800" letter-spacing="-3" fill="#13171f">BV Indexer</text>
+    <text x="62" y="212" font-size="40" font-weight="600" letter-spacing="-1" fill="#0a7557">이더리움 지갑의 토큰 전송을</text>
+    <text x="62" y="264" font-size="40" font-weight="600" letter-spacing="-1" fill="#0a7557">모아 보여 주는 인덱서</text>
+    <path d="M72 338H420" stroke="#a5e3cf" stroke-width="4"/><path d="M67.5 329H81V342.5L76.5 347H63V333.5Z" fill="#3fdcad"/><text x="63" y="382" font-size="24" font-weight="500" fill="#434c5b" text-anchor="start">읽기</text><path d="M183.5 329H197V342.5L192.5 347H179V333.5Z" fill="#3fdcad"/><text x="188" y="382" font-size="24" font-weight="500" fill="#434c5b" text-anchor="middle">해석</text><path d="M299.5 329H313V342.5L308.5 347H295V333.5Z" fill="#3fdcad"/><text x="304" y="382" font-size="24" font-weight="500" fill="#434c5b" text-anchor="middle">저장</text><path d="M415.5 329H429V342.5L424.5 347H411V333.5Z" fill="#3fdcad"/><text x="420" y="382" font-size="24" font-weight="500" fill="#434c5b" text-anchor="middle">조회</text>
   </g>
   </g>
 </svg>
