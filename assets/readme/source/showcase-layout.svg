@@ -4,7 +4,7 @@
   <defs><clipPath id="cell"><rect y="48" width="540" height="400" rx="10"/></clipPath></defs>
   <rect width="1200" height="1036" rx="20" fill="#eef1f4"/>
   <g transform="translate(48 48)"><path d="M4.5 4H18V17.5L13.5 22H0V8.5Z" fill="#3fdcad"/><text x="30" y="25" font-size="30" font-weight="700" fill="#13171f" font-family="'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Segoe UI', sans-serif">수집 시작</text>
-    <g clip-path="url(#cell)"><rect y="48" width="540" height="400" fill="#f5f6f8"/><svg y="48" width="540" height="400" viewBox="8 8 604 447.4"><image href="still-start-620.png" width="620" height="478.8"/></svg></g>
+    <g clip-path="url(#cell)"><rect y="48" width="540" height="400" fill="#f5f6f8"/><svg y="48" width="540" height="400" viewBox="-35.5 4 691 511.9"><image href="still-start-620.png" width="620" height="520"/></svg></g>
     <rect x="1" y="49" width="538" height="398" rx="9" fill="none" stroke="#d3d9e1" stroke-width="2"/>
   </g>
   <g transform="translate(612 48)"><path d="M4.5 4H18V17.5L13.5 22H0V8.5Z" fill="#3fdcad"/><text x="30" y="25" font-size="30" font-weight="700" fill="#13171f" font-family="'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Segoe UI', sans-serif">작업 상황</text>
@@ -16,7 +16,7 @@
     <rect x="1" y="49" width="538" height="398" rx="9" fill="none" stroke="#d3d9e1" stroke-width="2"/>
   </g>
   <g transform="translate(612 540)"><path d="M4.5 4H18V17.5L13.5 22H0V8.5Z" fill="#3fdcad"/><text x="30" y="25" font-size="30" font-weight="700" fill="#13171f" font-family="'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Segoe UI', sans-serif">전송 기록</text>
-    <g clip-path="url(#cell)"><rect y="48" width="540" height="400" fill="#f5f6f8"/><svg y="48" width="540" height="400" viewBox="8 500.5 604 447.4"><image href="still-transfers-620.png" width="620" height="1132"/></svg></g>
+    <g clip-path="url(#cell)"><rect y="48" width="540" height="400" fill="#f5f6f8"/><svg y="48" width="540" height="400" viewBox="8 448.5 604 447.4"><image href="still-transfers-620.png" width="620" height="1132"/></svg></g>
     <rect x="1" y="49" width="538" height="398" rx="9" fill="none" stroke="#d3d9e1" stroke-width="2"/>
   </g>
 </svg>
