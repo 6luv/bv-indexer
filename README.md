@@ -13,7 +13,7 @@
 [![Vercel](https://img.shields.io/badge/Vercel-000000?logo=vercel&logoColor=white)](vercel.json)
 [![Swagger](https://img.shields.io/badge/API-Swagger-85EA2D?logo=swagger&logoColor=black)](https://indexer.6luv.dev/docs)
 
-## BV Indexer란?
+## 소개
 
 BV Indexer는 이더리움 지갑 하나가 주고받은 ERC-20 토큰 전송을 모아 보여 주는 인덱서입니다.
 
@@ -21,7 +21,7 @@ BV Indexer는 이더리움 지갑 하나가 주고받은 ERC-20 토큰 전송을
 
 이 저장소에는 블록을 읽고 저장하는 NestJS 서버, 결과를 조회하는 API, React로 만든 대시보드가 들어 있습니다. 이더리움 메인넷의 실제 기록을 읽기만 하므로 지갑을 연결하거나 가스비를 낼 필요가 없습니다.
 
-## 주요 기능
+## 기능
 
 ![수집 시작, 작업 상황, 블록별 흐름, 전송 기록의 실제 화면](assets/readme/showcase.png)
 
@@ -46,7 +46,7 @@ BV Indexer는 이더리움 지갑 하나가 주고받은 ERC-20 토큰 전송을
 
 받은 주소와 보낸 주소, 금액, 토큰을 최신순으로 보여 줍니다. 토큰 주소와 IN/OUT으로 거를 수 있습니다.
 
-## 사용해 보기
+## 사용 방법
 
 무료로 받을 수 있는 Infura API 키가 필요합니다. 작업과 지갑 목록은 수집한 사람에게만 보입니다.
 
@@ -56,7 +56,7 @@ BV Indexer는 이더리움 지갑 하나가 주고받은 ERC-20 토큰 전송을
 
 창을 열어 둔 동안 수집하며, 과거 수집은 한 번에 10,000블록까지 읽습니다. ETH 전송과 NFT는 모으지 않습니다.
 
-## 기술과 실행 방법
+## 구조
 
 ![브라우저가 Vercel의 React 대시보드에 접속하고, /api 요청을 받은 NestJS가 Infura로 이더리움 메인넷의 로그를 읽어 Neon PostgreSQL에 저장하는 구조](assets/readme/architecture.svg)
 
@@ -65,9 +65,19 @@ BV Indexer는 이더리움 지갑 하나가 주고받은 ERC-20 토큰 전송을
 - [src/transfer-query](src/transfer-query): 저장한 전송과 지갑 조회
 - [dashboard](dashboard): React로 만든 대시보드
 
-메인넷 지갑 2개를 1,000블록씩 읽어 수집에 쓰지 않은 다른 RPC와 비교했고, 전송 1,754건의 블록, 토큰, 주소, 금액이 모두 같았습니다.
+## 기술
 
-개발하면서 해결한 문제는 다음과 같습니다. 자세한 내용은 [기술 문서](docs/technical.md#해결한-문제)에 있습니다.
+| 영역 | 기술 |
+| :--- | :--- |
+| 수집 서버 | NestJS 11, TypeScript, viem |
+| DB | PostgreSQL(Neon), Prisma 7 |
+| 화면 | React 19, Vite |
+| 테스트 | Jest, Playwright |
+| 배포 | Vercel |
+
+## 문제 해결
+
+자세한 내용은 [기술 문서](docs/technical.md#해결한-문제)에 있습니다.
 
 - **기록 누락:** 지갑별로 읽은 구간을 저장해, 지갑이나 범위를 바꿔도 빠지는 블록이 없게 했습니다.
 - **금액 정확도:** 큰 토큰 수량도 `Decimal(78, 0)`과 문자열로 정확하게 저장하고 보여 줍니다.
@@ -76,12 +86,13 @@ BV Indexer는 이더리움 지갑 하나가 주고받은 ERC-20 토큰 전송을
 - **RPC 제한:** 요청이 막히면 다음 RPC로 넘어가, 4분 넘게 걸리던 1,000블록을 7초에 읽었습니다.
 - **서버리스 수집:** 오래 걸리는 수집을 약 15초씩 나눠 Vercel에서도 이어지게 했습니다.
 
-<details>
-<summary><b>내 컴퓨터에서 실행하기</b></summary>
+메인넷 지갑 2개를 1,000블록씩 읽어 수집에 쓰지 않은 다른 RPC와 비교했고, 전송 1,754건의 블록, 토큰, 주소, 금액이 모두 같았습니다.
+
+## 실행 방법
 
 Node.js 22.12 이상과 PostgreSQL이 필요합니다. PostgreSQL이 없다면 Docker로 띄울 수 있습니다.
 
-### 1. 설치
+### 설치
 
 ```shell
 npm install
@@ -98,21 +109,21 @@ cp .env.example .env
 | `VISITOR_MODE` | 공개 서버에서만 `true`. 방문자가 넣은 Infura 키로 수집 |
 | `HOST`, `PORT` | 서버 주소. 기본값은 `127.0.0.1:3001` |
 
-### 2. DB 준비
+### DB 준비
 
 ```shell
 docker compose up -d db
 npx prisma migrate deploy
 ```
 
-### 3. 서버 실행
+### 서버 실행
 
 ```shell
 npm run dev
 curl http://127.0.0.1:3001/api/indexer/status
 ```
 
-### 4. 대시보드 실행
+### 대시보드 실행
 
 서버를 켜 둔 채 새 터미널에서 실행하고, http://127.0.0.1:5173 을 엽니다.
 
@@ -124,7 +135,7 @@ npm run dev
 
 지갑 주소와 블록 범위를 넣으면 수집을 시작합니다. API 문서는 http://127.0.0.1:3001/docs 에 있습니다.
 
-### 5. 테스트
+### 테스트
 
 ```shell
 npm test
@@ -146,9 +157,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-</details>
-
-## 관련 문서
+## 문서
 
 - [서비스](https://indexer.6luv.dev)
 - [API 문서(Swagger)](https://indexer.6luv.dev/docs)
